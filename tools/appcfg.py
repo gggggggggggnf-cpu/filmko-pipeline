@@ -366,3 +366,54 @@ if MODE == 'docdel':
             print(p, 'delete', path, code, '| was', 'present' if before else 'absent', '| now', 'present' if after else 'gone')
     print('DOCDEL: done')
     raise SystemExit(0)
+
+if MODE == 'linkfill':
+    tid = (os.environ.get('TID') or '').strip()
+    vid = (os.environ.get('VID') or '').strip()
+    dry = (os.environ.get('DRYRUN') or '0') == '1'
+    if not tid or not vid:
+        print('linkfill: need TID and VID')
+        raise SystemExit(1)
+    for p in (MAIN, ALT):
+        t = get(p, 'titles/' + tid)
+        if t is None:
+            print(p, 'title', tid, 'absent - skipped')
+            continue
+        vm = get(p, 'vmirrors/' + vid) or {}
+        if not vm:
+            print(p, 'vmirrors', vid, 'absent - skipped')
+            continue
+        fields = {}
+        for k, v in sorted(vm.items()):
+            if not k.startswith(vid + '_'):
+                continue
+            q = k.rsplit('_', 1)[-1]
+            urls = [x.get('stringValue', '') for x in (v.get('arrayValue') or {}).get('values', [])]
+            urls = [u for u in urls if u.startswith('http')]
+            if not urls:
+                continue
+            urls.sort(key=lambda u: 0 if 'pixeldrain' in u else (1 if 'huggingface' in u else 2))
+            fields['play' + q] = {'stringValue': urls[0]}
+            fields['dl' + q] = {'stringValue': urls[0]}
+        if not fields:
+            print(p, 'no usable http url for', vid)
+            continue
+        fields['published'] = {'booleanValue': True}
+        print(p, 'title', tid, 'name', (t.get('name') or {}).get('stringValue'),
+              'poster', ((t.get('poster') or {}).get('stringValue') or '')[:50],
+              'tmdbId', (t.get('tmdbId') or {}).get('stringValue'), '| writing', sorted(fields))
+        if dry:
+            print(p, 'DRY - nothing written')
+            continue
+        ok = patch(p, fields)
+        back = get(p, 'titles/' + tid) or {}
+        got = {}
+        for k in sorted(fields):
+            if k == 'published':
+                got[k] = (back.get(k) or {}).get('booleanValue')
+            else:
+                got[k] = (back.get(k) or {}).get('stringValue')
+        missing = [k for k in fields if got.get(k) in (None, '')]
+        print(p, 'WRITE', ok, '| read back:', json.dumps(got, ensure_ascii=False)[:600])
+        print(p, 'RESULT', 'OK' if ok and not missing else 'MISSING ' + ','.join(missing))
+    raise SystemExit(0)
