@@ -1,0 +1,63 @@
+name: forafile-probe
+run-name: forafile-probe
+on:
+  workflow_dispatch:
+    inputs:
+      file_id:
+        description: 'forafile file id'
+        type: string
+        default: 'fpkribsje9y8'
+      file_name:
+        description: 'file name as it appears in the url'
+        type: string
+        default: '[Cima-Now.CoM]_Talae3.Nazil.S01E05.HD-1080p.mp4'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: GET then POST the step-2 form, no browser
+        env:
+          FID: ${{ inputs.file_id }}
+          FNAME: ${{ inputs.file_name }}
+        run: |
+          python3 - "$FID" "$FNAME" <<'PY'
+          import sys, urllib.parse, urllib.request, http.cookiejar, re, gzip
+          fid, fname = sys.argv[1], sys.argv[2]
+          url = "https://forafile.com/%s/%s.html" % (fid, urllib.parse.quote(fname, safe=""))
+          ua = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+          cj = http.cookiejar.CookieJar()
+          op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+          def hit(req):
+              try:
+                  r = op.open(req, timeout=45)
+                  body = r.read()
+                  if r.headers.get("Content-Encoding") == "gzip":
+                      body = gzip.decompress(body)
+                  return r.status, body.decode("utf-8", "replace")
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode("utf-8", "replace")
+              except Exception as e:
+                  return 0, "EXC %s" % e
+          g = urllib.request.Request(url, headers={"User-Agent": ua, "Referer": "https://cimanow.cc/"})
+          st, body = hit(g)
+          print("GET status=%s bytes=%d title=%s" % (st, len(body), (re.search(r"<title>([^<]*)", body) or [None, ""])[1][:60]))
+          data = urllib.parse.urlencode({"op": "download2", "id": fid, "rand": "", "referer": "",
+                                         "method_free": "", "method_premium": "", "adblock_detected": "0"}).encode()
+          p = urllib.request.Request(url, data=data, headers={"User-Agent": ua, "Referer": url,
+                                                              "Content-Type": "application/x-www-form-urlencoded"})
+          st2, body2 = hit(p)
+          print("POST status=%s bytes=%d title=%s" % (st2, len(body2), (re.search(r"<title>([^<]*)", body2) or [None, ""])[1][:60]))
+          links = re.findall(r"https?://[^\"' <>]{10,200}", body2)
+          good = [l for l in links if re.search(r"\.mp4|download", l, re.I)]
+          print("LINKS %d" % len(good))
+          for l in good[:6]:
+              print("  " + l[:180])
+          for marker in ("Wrong IP", "Skipped countdown", "You have to wait", "Attention Required", "Just a moment"):
+              if marker.lower() in body2.lower():
+                  print("MARKER %s" % marker)
+          print("RESULT %s" % ("GOT LINK" if good else "no link"))
+          PY
