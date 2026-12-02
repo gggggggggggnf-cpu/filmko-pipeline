@@ -50,6 +50,12 @@ on:
       unsetpath:
         type: string
         default: "config/app"
+      dumppath:
+        type: string
+        default: "titles"
+      dumpn:
+        type: string
+        default: "3"
 permissions:
   contents: read
 jobs:
@@ -73,6 +79,8 @@ jobs:
       PSVAL: ${{ inputs.psval }}
       UNSETKEY: ${{ inputs.unsetkey }}
       UNSETPATH: ${{ inputs.unsetpath }}
+      DUMPPATH: ${{ inputs.dumppath }}
+      DUMPN: ${{ inputs.dumpn }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
