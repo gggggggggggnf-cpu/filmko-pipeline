@@ -1,0 +1,34 @@
+name: appcfg
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: string
+        default: "read"
+      apkurl:
+        type: string
+        default: ""
+      apksize:
+        type: string
+        default: ""
+      apksha:
+        type: string
+        default: ""
+permissions:
+  contents: read
+jobs:
+  cfg:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      APKURL: ${{ inputs.apkurl }}
+      APKSIZE: ${{ inputs.apksize }}
+      APKSHA: ${{ inputs.apksha }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python3 -m pip install --quiet pyjwt cryptography
+      - run: python3 tools/appcfg.py "${{ inputs.mode }}"
