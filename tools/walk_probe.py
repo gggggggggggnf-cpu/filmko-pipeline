@@ -40,10 +40,13 @@ def find_button(pg, labels, secs=12):
 
 def main():
     with sync_playwright() as p:
-        br = p.chromium.launch(headless=True, args=[
-            "--disable-blink-features=AutomationControlled", "--no-sandbox"])
+        headed = os.environ.get("HEADED", "1") == "1"
+        br = p.chromium.launch(headless=not headed, args=[
+            "--disable-blink-features=AutomationControlled", "--no-sandbox",
+            "--disable-dev-shm-usage", "--lang=ar-EG"])
         ctx = br.new_context(user_agent=UA, viewport={"width": 1366, "height": 768},
                              locale="ar-EG", timezone_id="Africa/Cairo")
+        ctx.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined});")
         pg = ctx.new_page()
 
         film = FILM
@@ -64,11 +67,16 @@ def main():
                 log("RESULT stop: no listing cards"); return 1
             film = links[0]
 
-        r = pg.goto(film, wait_until="domcontentloaded", timeout=90000)
-        pg.wait_for_timeout(3000)
-        body = pg.content()
-        challenged = ("Just a moment" in body) or ("cf-challenge" in body) or (r and r.status in (403, 503))
-        stage("film", bool(r) and not challenged, "status=%s url=%s" % (r.status if r else 0, pg.url))
+        r = None
+        for attempt in range(3):
+            r = pg.goto(film, wait_until="domcontentloaded", timeout=90000)
+            pg.wait_for_timeout(4000 + attempt * 4000)
+            body = pg.content()
+            challenged = ("Just a moment" in body) or ("cf-challenge" in body) or (r and r.status in (403, 503))
+            log("attempt %d status=%s challenged=%s" % (attempt + 1, r.status if r else 0, challenged))
+            if not challenged:
+                break
+        stage("film", bool(r) and not challenged, "status=%s headed=%s url=%s" % (r.status if r else 0, headed, pg.url[:80]))
         if challenged:
             log("RESULT cloudflare challenges this runner (headless + datacenter ip)"); return 2
 
