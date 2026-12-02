@@ -31,6 +31,20 @@ def call(method, u, data=None):
             return e.code, {}
 
 
+def list_docs(p, coll):
+    out, page = [], None
+    while True:
+        u = (B % p) + '/' + coll + '?pageSize=100' + ('&pageToken=' + urllib.parse.quote(page) if page else '')
+        s, j = call('GET', u)
+        if s != 200:
+            break
+        out.extend([d['name'].rsplit('/', 1)[-1] for d in (j.get('documents') or [])])
+        page = j.get('nextPageToken')
+        if not page:
+            break
+    return out
+
+
 def get(p, path='config/app'):
     s, j = call('GET', (B % p) + '/' + path)
     return (j.get('fields') or {}) if s == 200 else None
@@ -212,4 +226,19 @@ if MODE == 'provstate':
         print('PROVSTATE: FAIL')
         raise SystemExit(1)
     print('PROVSTATE: PASS')
+    raise SystemExit(0)
+
+if MODE == 'creddel':
+    ids = [x.strip() for x in (os.environ.get('CREDID') or '').split(',') if x.strip()]
+    if not ids:
+        print('creddel: need CREDID')
+        raise SystemExit(1)
+    for p in (MAIN, ALT):
+        for did in ids:
+            code, _ = call('DELETE', (B % p) + '/provider_creds/' + urllib.parse.quote(did))
+            print(p, 'delete', did, code)
+    for p in (MAIN, ALT):
+        left = list_docs(p, 'provider_creds')
+        print(p, 'provider_creds left:', left or 'none')
+    print('CREDDEL: done')
     raise SystemExit(0)
