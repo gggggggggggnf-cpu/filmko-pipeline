@@ -143,6 +143,35 @@ def quality_key(q):
     return "4k" if q == 2160 else str(q)
 
 
+def flk(vid, key):
+    """the value the app resolves: never a raw provider url."""
+    return "flk://%s/%s-%s.flk" % (vid, vid, key)
+
+
+def vid_of(fields):
+    """video id already published on a doc, from any play<q>/dl<q> flk:// value."""
+    for k in sorted((fields or {})):
+        if k.startswith("play") or k.startswith("dl"):
+            v = val(fields, k)
+            if isinstance(v, str) and v.startswith("flk://"):
+                return v[6:].split("/", 1)[0]
+    return ""
+
+
+def readback(fs, path, want):
+    """verify only what this pass wrote: want = {field: expected flk value}.
+    -> (verified field names, mismatched [(field, got)])"""
+    got = fs.get(path) or {}
+    ok, bad = [], []
+    for f, exp in sorted(want.items()):
+        have = val(got, f)
+        if have == exp:
+            ok.append(f)
+        else:
+            bad.append((f, have))
+    return ok, bad
+
+
 def index_titles(fs):
     """-> (by_tmdb, by_name_year, docs) for one project."""
     by_tmdb, by_name, docs = {}, {}, {}
@@ -261,8 +290,8 @@ def apply_item(fs, item, plan, dry):
             if url not in have:
                 vm_fields[fname] = {"arrayValue": {"values": [{"stringValue": u} for u in have + [url]]}}
                 added += 1
-            doc_fields["play" + key] = s(url)
-            doc_fields["dl" + key] = s(url)
+            doc_fields["play" + key] = s(flk(vid, key))
+            doc_fields["dl" + key] = s(flk(vid, key))
             if size:
                 doc_fields["sz" + key] = i(size)
         if vm_fields:
@@ -278,7 +307,12 @@ def apply_item(fs, item, plan, dry):
             elif not fs.patch("titles/" + tid, doc_fields):
                 return {"action": "failed", "titleId": tid, "reason": "play link patch failed"}
             else:
-                wrote.append("play/dl " + ",".join(sorted(doc_fields)))
+                rb_ok, rb_bad = readback(fs, "titles/" + tid,
+                                         {f: val(doc_fields, f) for f in doc_fields if f.startswith(("play", "dl"))})
+                wrote.append("play/dl " + ",".join(sorted(doc_fields)) + " (read back %d/%d)" % (len(rb_ok), len(rb_ok) + len(rb_bad)))
+                if rb_bad:
+                    return {"action": "failed", "titleId": tid, "reason": "read-back mismatch",
+                            "verified": rb_ok, "mismatch": rb_bad}
 
     # series episodes -> titles/<tid>/episodes/sXXeYYY + vmirrors per episode
     eps = plan.get("episodes") or []
@@ -293,7 +327,8 @@ def apply_item(fs, item, plan, dry):
             fields = {"season": i(sn), "episode": i(e_no), "at": s(int(time.time() * 1000))}
             if not have:
                 fields["published"] = b(True)
-            vid = new_id()
+            # second pass: same episode keeps its video id, so its copies merge instead of duplicating
+            vid = vid_of(have) or new_id()
             vm_path = "vmirrors/" + vid
             vm_existing = fs.get(vm_path) or {}
             vm_fields = {}
@@ -310,9 +345,16 @@ def apply_item(fs, item, plan, dry):
                 continue
             if vm_fields and not fs.patch(vm_path, vm_fields):
                 return {"action": "failed", "titleId": tid, "reason": "episode vmirrors patch failed"}
-            if not fs.create("titles/%s/episodes" % tid, ep_id, fields):
+            if have:
+                if not fs.patch(path, fields):
+                    return {"action": "failed", "titleId": tid, "reason": "episode patch failed"}
+            elif not fs.create("titles/%s/episodes" % tid, ep_id, fields):
                 return {"action": "failed", "titleId": tid, "reason": "episode write failed"}
-            wrote.append("%s (%d link(s))" % (path, len(pairs)))
+            rb_ok, rb_bad = readback(fs, path, {f: val(fields, f) for f in fields if f.startswith(("play", "dl"))})
+            wrote.append("%s (%d link(s)%s)" % (path, len(pairs), "" if not rb_bad else ", MISMATCH " + str(rb_bad)))
+            if rb_bad:
+                return {"action": "failed", "titleId": tid, "reason": "episode read-back mismatch",
+                        "verified": rb_ok, "mismatch": rb_bad}
     return {"action": plan["action"], "titleId": tid, "matched": plan.get("matched", ""),
             "fields": sorted((plan.get("fields") or {})), "wrote": wrote}
 
