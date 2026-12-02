@@ -64,8 +64,12 @@ if MODE == 'set':
     url = os.environ.get('APKURL') or 'https://filmko-cron.maser0000000.workers.dev/app.apk'
     size = (os.environ.get('APKSIZE') or '').strip()
     sha = (os.environ.get('APKSHA') or '').strip()
+    url2 = os.environ.get('APKURL2') or 'https://huggingface.co/datasets/maser0000000/filmko-storage/resolve/main/filmko.apk'
+    name = (os.environ.get('APKNAME') or '2.8.21').strip()
     want = {'latestCode': {'integerValue': '105'}, 'minCode': {'integerValue': '105'},
-            'apkUrl': {'stringValue': url}}
+            'apkUrl': {'stringValue': url}, 'apkUrl2': {'stringValue': url2},
+            'latestName': {'stringValue': name},
+            'notesAr': {'stringValue': 'نسخة جديدة %s: تحسينات في الأداء والاستقرار' % name}}
     if size:
         want['apkSize'] = {'integerValue': size}
     if sha:
@@ -82,7 +86,7 @@ if MODE == 'set':
         after = get(p) or {}
         fa = flat(after)
         print(p, 'WRITE', ok, 'AFTER', json.dumps(fa, ensure_ascii=False))
-        checks = {'latestCode': '105', 'minCode': '105', 'apkUrl': url}
+        checks = {'latestCode': '105', 'minCode': '105', 'apkUrl': url, 'apkUrl2': url2, 'latestName': name}
         if size:
             checks['apkSize'] = size
         if sha:
