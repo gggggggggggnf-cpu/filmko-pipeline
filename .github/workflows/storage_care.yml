@@ -1,0 +1,50 @@
+name: storage-care
+run-name: storage-care ${{ inputs.dry_run && '(dry)' || '(live)' }}
+on:
+  schedule:
+    - cron: "40 2 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'true = probe and report only, no uploads, no writes, no pruning'
+        type: boolean
+        default: true
+      only:
+        description: 'one video id (optional)'
+        type: string
+        default: ''
+      enforce:
+        description: 'true = actually prune copies over a provider cap'
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  care:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      EXT_TARGETS: ${{ secrets.EXT_TARGETS }}
+      EXT_DROP: gitlab,mediafire
+      EXT_EXTRA: telegram|telegram|${{ secrets.TG_BOT_TOKEN }}|${{ secrets.TG_CHAT_ID }}
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      SEAL_KEY: ${{ secrets.SEAL_KEY }}
+      CARE_CAPS: '{"pixeldrain":200,"hf":240,"kdrive":120,"telegram":600}'
+      CARE_FLOOR: '2'
+      CARE_ENFORCE: ${{ inputs.enforce && '1' || '0' }}
+      CARE_BIG_PROVIDERS: 'pixeldrain,hf,telegram'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python3 -m pip install --quiet pyjwt cryptography huggingface_hub
+      - name: storage care
+        shell: bash
+        run: |
+          args=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then args="--dry"; fi
+          if [ -n "${{ inputs.only }}" ]; then args="$args --only ${{ inputs.only }}"; fi
+          python3 tools/storage_care.py $args
