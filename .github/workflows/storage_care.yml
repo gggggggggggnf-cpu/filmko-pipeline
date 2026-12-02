@@ -31,7 +31,7 @@ jobs:
       EXT_EXTRA: telegram|telegram|${{ secrets.TG_BOT_TOKEN }}|${{ secrets.TG_CHAT_ID }}
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
-      CARE_CAPS: '{"pixeldrain":200,"hf":240,"kdrive":120,"telegram":600}'
+      CARE_CAPS: '{"pixeldrain":35,"hf":40,"kdrive":10,"telegram":4}'
       CARE_FLOOR: '2'
       CARE_ENFORCE: ${{ inputs.enforce && '1' || '0' }}
       CARE_BIG_PROVIDERS: 'pixeldrain,hf,telegram'
