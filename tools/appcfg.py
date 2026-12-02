@@ -417,3 +417,16 @@ if MODE == 'linkfill':
         print(p, 'WRITE', ok, '| read back:', json.dumps(got, ensure_ascii=False)[:600])
         print(p, 'RESULT', 'OK' if ok and not missing else 'MISSING ' + ','.join(missing))
     raise SystemExit(0)
+
+if MODE == 'vmfull':
+    vid = (os.environ.get('VID') or '').strip()
+    if not vid:
+        print('vmfull: need VID')
+        raise SystemExit(1)
+    for p in (MAIN,):
+        vm = get(p, 'vmirrors/' + vid) or {}
+        print(p, 'vmirrors/' + vid, len(vm), 'fields')
+        for k, v in sorted(vm.items()):
+            for x in (v.get('arrayValue') or {}).get('values', []):
+                print('  ', k, '=', x.get('stringValue', ''))
+    raise SystemExit(0)
