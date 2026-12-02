@@ -219,29 +219,31 @@ mcount="$(curl -sf -H "Authorization: Bearer $TOKEN" "$FS/vmirrors/$ID" | jq '[.
 echo "vmirrors/$ID verified: $mcount url(s) before the play link"
 
 fields="$(jq -n "${jqargs[@]}" "$jqprog")"
-fspatch "$TARGET_DOC?$mask" "{\"fields\":$fields}"
-# post-write check: a publish is only done when the app can actually see it. Every play/dl field this
-# run had a copy for must read back non-empty, and a movie doc must read back published=true.
-# Without this a silent field-name or mask mistake leaves a published-looking film with a blank card.
-rb="$(curl -sf -H "Authorization: Bearer $TOKEN" "$FS/$TARGET_DOC" || true)"
-missing=""
+# The vmirrors record is already written at this point. If this patch does not land, the title
+# keeps its mirrors but has no play<q>/dl<q>, and the panel's edit form shows empty link fields
+# for a film that "published fine". So: retry once, then read the record back and fail loudly.
+if ! fspatch "$TARGET_DOC?$mask" "{\"fields\":$fields}"; then
+  echo "title patch failed once - retrying"
+  sleep 3
+  fspatch "$TARGET_DOC?$mask" "{\"fields\":$fields}" || {
+    pjstatus publish_ext failed unknown "المرايا اتكتبت واللينكات ما اتكتبتش على العنوان — محتاج إصلاح"
+    echo "ABORT: play/dl patch did not land on $TARGET_DOC (vmirrors/$ID is written)"; exit 1; }
+fi
+# read back every link field we claimed to write
+doc_now="$(curl -sf -H "Authorization: Bearer $TOKEN" "$FS/$TARGET_DOC" || true)"
+[ -n "$doc_now" ] || { pjstatus publish_ext failed unknown "مش قادر أقرأ العنوان بعد الكتابة"; echo "ABORT: read-back of $TARGET_DOC failed"; exit 1; }
 for q in $(printf '%s\n' "${!play[@]}" | sort -n); do
   fk="$(fkey "$q")"
+  want="${play[$q]}"
   for f in "play$fk" "dl$fk"; do
-    v="$(printf '%s' "$rb" | jq -r --arg k "$f" '.fields[$k].stringValue // empty' 2>/dev/null || true)"
-    [ -n "$v" ] || missing="$missing $f"
+    got="$(printf '%s' "$doc_now" | jq -r --arg f "$f" '.fields[$f].stringValue // empty')"
+    if [ "$got" != "$want" ]; then
+      pjstatus publish_ext failed unknown "قراءة العنوان بعد الكتابة: $f مش مطابق — اللينك ما اتسجلش"
+      echo "ABORT: read-back mismatch on $TARGET_DOC field $f (got '$got', want '$want')"; exit 1
+    fi
   done
 done
-if [ -z "${DOC_PATH:-}" ]; then
-  pub="$(printf '%s' "$rb" | jq -r '.fields.published.booleanValue // false' 2>/dev/null || echo false)"
-  [ "$pub" = "true" ] || missing="$missing published"
-fi
-if [ -n "$missing" ]; then
-  pjstatus publish_ext failed link_write_failed "حقول اللينكات ماتكتبتش كاملة:$missing"
-  echo "ABORT: read-back of $TARGET_DOC shows empty field(s):$missing - the app would show a blank card"
-  exit 1
-fi
-echo "read-back: ${#play[@]} qualit(ies) written and present on $TARGET_DOC"
+echo "read-back ok: $TARGET_DOC carries play/dl for every quality written"
 
 # rd (full release date yyyy-MM-dd from TMDb) on movie title docs: only when its
 # year matches the doc's existing year field; absent/mismatch -> leave it out.
