@@ -260,3 +260,35 @@ if MODE == 'unset':
               '| fields now', sorted(after)[:12])
     print('UNSET: done')
     raise SystemExit(0)
+
+if MODE == 'dump':
+    path = (os.environ.get('DUMPPATH') or 'titles').strip()
+    limit = int(os.environ.get('DUMPN') or 3)
+    for p in (MAIN,):
+        if path == 'titles':
+            ids = list_docs(p, 'titles')
+            print(p, 'titles', len(ids))
+            for did in ids[:limit]:
+                f = get(p, 'titles/' + did) or {}
+                show = {k: (list(v.values())[0] if v else None) for k, v in f.items() if k in
+                        ('name', 'nameAr', 'year', 'kind', 'type', 'section', 'published', 'qn', 'poster', 'tmdbId', 'createdAt')}
+                print(' T', did, json.dumps(show, ensure_ascii=False)[:300], '| fields', len(f))
+            if ids:
+                did = ids[0]
+                f = get(p, 'titles/' + did) or {}
+                print('FULL', did, sorted(f))
+                eps = list_docs(p, 'titles/' + did + '/episodes')
+                print('EPISODES', did, len(eps), eps[:5])
+                if eps:
+                    ef = get(p, 'titles/' + did + '/episodes/' + eps[0]) or {}
+                    print('EP', eps[0], json.dumps({k: list(v.values())[0] for k, v in ef.items()}, ensure_ascii=False)[:600])
+                vm = list_docs(p, 'vmirrors')
+                print('vmirrors count', len(vm), vm[:5])
+                if vm:
+                    vf = get(p, 'vmirrors/' + vm[0]) or {}
+                    print('VM', vm[0], json.dumps({k: (v.get('arrayValue', {}).get('values', []) and
+                          [x.get('stringValue', '')[:60] for x in v['arrayValue']['values']][:2]) for k, v in vf.items()}, ensure_ascii=False)[:600])
+        else:
+            d = get(p, path) or {}
+            print(p, path, json.dumps({k: list(v.values())[0] for k, v in d.items()}, ensure_ascii=False)[:800])
+    raise SystemExit(0)
