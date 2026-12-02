@@ -97,6 +97,16 @@ for pid in "${tpids[@]}"; do wait "$pid" || true; done
 for tname in "${tnames[@]}"; do
   if [ -f "res/$tname.ok" ]; then verified_targets+=("$tname"); target_urls["$tname"]="$(cat "res/$tname.urls")"; fi
 done
+# record each target's outcome: a provider that fails two runs in a row is dropped from the target
+# list automatically (ext_lib reads this before the next run). A failure here never fails the publish -
+# the file is already safe on the targets that did verify.
+for tname in "${tnames[@]}"; do
+  if [ -f "res/$tname.ok" ]; then
+    python3 "$SCRIPT_DIR/provider_health.py" record "$tname" ok >/dev/null 2>&1 || true
+  else
+    python3 "$SCRIPT_DIR/provider_health.py" record "$tname" fail "not verified" >/dev/null 2>&1 || true
+  fi
+done
 
 echo "verified targets: ${#verified_targets[@]} (${verified_targets[*]:-none})"
 if [ "${#verified_targets[@]}" -lt "$MIN_COPIES" ]; then
