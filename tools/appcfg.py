@@ -62,9 +62,14 @@ def flat(fields):
     return out
 
 
-def patch(p, fields):
+def patch(p, fields, path='config/app'):
     mask = '&'.join('updateMask.fieldPaths=' + k for k in fields)
-    s, _ = call('PATCH', (B % p) + '/config/app?' + mask, {'fields': fields})
+    s, _ = call('PATCH', (B % p) + '/' + path + '?' + mask, {'fields': fields})
+    return s == 200
+
+
+def unset(p, key, path='config/app'):
+    s, _ = call('PATCH', (B % p) + '/' + path + '?updateMask.fieldPaths=' + urllib.parse.quote(key), {})
     return s == 200
 
 
@@ -216,7 +221,7 @@ if MODE == 'provstate':
         print('provstate: need PSKEY and PSVAL true|false')
         raise SystemExit(1)
     p = MAIN
-    ok = patch(p, {key: {'booleanValue': val == 'true'}})
+    ok = patch(p, {key: {'booleanValue': val == 'true'}}, 'hub/provider_state')
     got = (get(p, 'hub/provider_state') or {}).get(key, {}).get('booleanValue')
     print(p, 'WRITE', ok, key, '=', got)
     if got != (val == 'true'):
@@ -238,4 +243,20 @@ if MODE == 'creddel':
         left = list_docs(p, 'provider_creds')
         print(p, 'provider_creds left:', left or 'none')
     print('CREDDEL: done')
+    raise SystemExit(0)
+
+if MODE == 'unset':
+    key = (os.environ.get('UNSETKEY') or '').strip()
+    path = (os.environ.get('UNSETPATH') or 'config/app').strip()
+    if not key:
+        print('unset: need UNSETKEY')
+        raise SystemExit(1)
+    for p in (MAIN, ALT):
+        before = get(p, path) or {}
+        ok = unset(p, key, path)
+        after = get(p, path) or {}
+        print(p, 'unset', key, 'from', path, 'OK' if ok else 'FAILED',
+              '| present before', key in before, '| present after', key in after,
+              '| fields now', sorted(after)[:12])
+    print('UNSET: done')
     raise SystemExit(0)
