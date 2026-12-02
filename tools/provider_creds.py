@@ -147,21 +147,19 @@ def main():
             if not prov:
                 warn("%s: no provider name - skipped" % doc_path)
                 continue
-            if prov in seen:
-                continue
-            if prov not in ADAPTERS:
-                warn("%s: no adapter for this provider - skipped" % doc_path)
-                seen.add(prov)
+            if label in seen:
+                warn("%s: %s is already provided by an earlier doc - skipped" % (doc_path, label))
                 continue
             label = (f.get("name", {}).get("stringValue") or "").strip() or prov
+            if prov not in ADAPTERS:
+                warn("%s: no adapter for this provider - skipped" % doc_path)
+                continue
             if prov in off or label in off:
                 warn("%s: provider_state says off - skipped" % doc_path)
-                seen.add(prov)
                 continue
             sealed = (f.get("_c", {}).get("stringValue") or "")
             if not sealed:
                 warn("%s: no sealed payload - skipped" % doc_path)
-                seen.add(prov)
                 continue
             try:
                 payload = unseal(sealed, candidates(doc_id))
@@ -174,13 +172,10 @@ def main():
             name = str(payload.get("name") or label).strip() or prov
             if not cred:
                 warn("%s: unsealed but has no key - skipped" % doc_path)
-                seen.add(prov)
                 continue
             if not base:
                 warn("%s: unsealed but has no base - skipped" % doc_path)
-                seen.add(prov)
                 continue
-            seen.add(prov)
             seen.add(name)
             sys.stdout.write("%s|%s|%s|%s\n" % (prov, name, cred, base))
     sys.stdout.flush()
