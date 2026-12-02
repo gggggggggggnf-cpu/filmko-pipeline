@@ -63,6 +63,10 @@ on:
       delpaths:
         type: string
         default: ""
+      eps:
+        description: 'episode ids for epcreate, e.g. s01e001,s01e002'
+        type: string
+        default: ''
       tid:
         type: string
         default: ""
