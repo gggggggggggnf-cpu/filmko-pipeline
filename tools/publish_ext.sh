@@ -220,6 +220,28 @@ echo "vmirrors/$ID verified: $mcount url(s) before the play link"
 
 fields="$(jq -n "${jqargs[@]}" "$jqprog")"
 fspatch "$TARGET_DOC?$mask" "{\"fields\":$fields}"
+# post-write check: a publish is only done when the app can actually see it. Every play/dl field this
+# run had a copy for must read back non-empty, and a movie doc must read back published=true.
+# Without this a silent field-name or mask mistake leaves a published-looking film with a blank card.
+rb="$(curl -sf -H "Authorization: Bearer $TOKEN" "$FS/$TARGET_DOC" || true)"
+missing=""
+for q in $(printf '%s\n' "${!play[@]}" | sort -n); do
+  fk="$(fkey "$q")"
+  for f in "play$fk" "dl$fk"; do
+    v="$(printf '%s' "$rb" | jq -r --arg k "$f" '.fields[$k].stringValue // empty' 2>/dev/null || true)"
+    [ -n "$v" ] || missing="$missing $f"
+  done
+done
+if [ -z "${DOC_PATH:-}" ]; then
+  pub="$(printf '%s' "$rb" | jq -r '.fields.published.booleanValue // false' 2>/dev/null || echo false)"
+  [ "$pub" = "true" ] || missing="$missing published"
+fi
+if [ -n "$missing" ]; then
+  pjstatus publish_ext failed link_write_failed "حقول اللينكات ماتكتبتش كاملة:$missing"
+  echo "ABORT: read-back of $TARGET_DOC shows empty field(s):$missing - the app would show a blank card"
+  exit 1
+fi
+echo "read-back: ${#play[@]} qualit(ies) written and present on $TARGET_DOC"
 
 # rd (full release date yyyy-MM-dd from TMDb) on movie title docs: only when its
 # year matches the doc's existing year field; absent/mismatch -> leave it out.
