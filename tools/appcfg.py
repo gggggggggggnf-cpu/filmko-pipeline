@@ -19,6 +19,29 @@ KEYS = ['latestCode', 'latestName', 'minCode', 'apkSize', 'apkSha256', 'certSha2
         'apkUrl', 'apkUrl2', 'apkUrls', 'important', 'notesAr']
 
 
+def s(v):
+    return {'stringValue': str(v)}
+
+
+def i(v):
+    return {'integerValue': str(int(v))}
+
+
+def b(v):
+    return {'booleanValue': bool(v)}
+
+
+def fget(fields, key):
+    """read any field, not only the config/app keys flat() keeps."""
+    v = (fields or {}).get(key)
+    if not v:
+        return None
+    for t in ('stringValue', 'integerValue', 'booleanValue', 'timestampValue'):
+        if t in v:
+            return v[t]
+    return None
+
+
 def call(method, u, data=None):
     try:
         r = urllib.request.urlopen(urllib.request.Request(u, data=json.dumps(data).encode() if data is not None else None,
@@ -399,10 +422,83 @@ if MODE == 'epcreate':
             else:
                 ok = patch(p, {k: v for k, v in fields.items() if k in ('season', 'number', 'episode')}, path)
                 print(p, path, 'PATCH', ok, '(already existed)')
-            back = flat(get_at(p, path) or {})
-            if str(back.get('season')) != str(sn) or str(back.get('number')) != str(en) or back.get('published') is not True:
-                bad.append(p + ':' + e + ':readback ' + json.dumps(back, ensure_ascii=False))
+            back = (get_at(p, path) or {}).get('fields') or {}
+            if str(fget(back, 'season')) != str(sn) or str(fget(back, 'number')) != str(en) or fget(back, 'published') is not True:
+                bad.append(p + ':' + e + ':readback ' + json.dumps({k: fget(back, k) for k in ('season','number','published')}, ensure_ascii=False))
     print('APPCFG EPCREATE: ' + ('FAIL ' + ','.join(bad) if bad else 'PASS'))
+    raise SystemExit(1 if bad else 0)
+
+if MODE == 'qrn':
+    # numbered QR: every published title gets a "no" assigned once from hub/qrno.
+    # The allocation and every title write go in ONE commit whose counter write carries the
+    # counter's updateTime as a precondition - if anything else moved the counter, the whole
+    # commit fails and nothing is assigned, so a number can never be handed out twice.
+    dry = (os.environ.get('DRYRUN') or '0') == '1'
+    bad = []
+    for p in (MAIN, ALT):
+        cpath = 'hub/qrno'
+        s, cdoc = call('GET', (B % p) + '/' + cpath)
+        nextno = 1
+        ctime = None
+        if s == 200 and isinstance(cdoc, dict):
+            nextno = int(fget(cdoc.get('fields'), 'next') or 1)
+            ctime = cdoc.get('updateTime')
+        print(p, 'counter hub/qrno next=', nextno, 'exists=', s == 200)
+        # every published title
+        titles, page = [], ''
+        while True:
+            q = '?pageSize=300' + (('&pageToken=' + page) if page else '')
+            s2, r2 = call('GET', (B % p) + '/titles' + q)
+            docs = (r2 or {}).get('documents') or []
+            titles += docs
+            page = (r2 or {}).get('nextPageToken') or ''
+            if not page:
+                break
+        pub = [d for d in titles if fget(d.get('fields'), 'published') is True]
+        have = [d for d in pub if fget(d.get('fields'), 'no') not in (None, '')]
+        need = [d for d in pub if fget(d.get('fields'), 'no') in (None, '')]
+        print(p, 'titles=%d published=%d already=%d to_assign=%d' % (len(titles), len(pub), len(have), len(need)))
+        if dry:
+            print(p, 'DRY - would assign %d..%d' % (nextno, nextno + len(need) - 1) if need else p + ' DRY - nothing to assign')
+            continue
+        if not need:
+            continue
+        writes = []
+        if ctime:
+            writes.append({'update': {'name': '%s/%s' % (B % p, cpath),
+                                      'fields': {'next': i(nextno + len(need))}},
+                           'updateMask': {'fieldPaths': ['next']},
+                           'currentDocument': {'updateTime': ctime}})
+        else:
+            writes.append({'update': {'name': '%s/%s' % (B % p, cpath),
+                                      'fields': {'next': i(nextno + len(need))}},
+                           'updateMask': {'fieldPaths': ['next']}})
+        assigned = []
+        for k, d in enumerate(need):
+            no = nextno + k
+            writes.append({'update': {'name': d['name'], 'fields': {'no': i(no)}},
+                           'updateMask': {'fieldPaths': ['no']}})
+            assigned.append((d['name'].rsplit('/', 1)[-1], no))
+        s3, r3 = call('POST', (B % p) + ':commit', {'writes': writes})
+        print(p, 'COMMIT', s3, ('writes=%d' % len(writes)) if s3 == 200 else str(r3)[:300])
+        if s3 != 200:
+            bad.append(p + ':commit')
+            continue
+        # read back: unique, and every assigned number is exactly what we wrote
+        s4, cdoc2 = call('GET', (B % p) + '/' + cpath)
+        print(p, 'counter now next=', fget((cdoc2 or {}).get('fields'), 'next'))
+        nos = {}
+        for tid, no in assigned:
+            s5, t = call('GET', '%s/titles/%s' % (B % p, tid))
+            got = fget((t or {}).get('fields'), 'no')
+            if str(got) != str(no):
+                bad.append('%s:%s no=%s want %s' % (p, tid, got, no))
+            nos[str(got)] = nos.get(str(got), 0) + 1
+        dup = [k for k, v in nos.items() if v > 1]
+        print(p, 'assigned=%d unique=%d dup=%s sample=%s' % (len(assigned), len(nos), dup, assigned[:3]))
+        if dup:
+            bad.append(p + ':dup ' + ','.join(dup))
+    print('APPCFG QRN: ' + ('FAIL ' + ','.join(bad) if bad else 'PASS'))
     raise SystemExit(1 if bad else 0)
 
 if MODE == 'docdel':
