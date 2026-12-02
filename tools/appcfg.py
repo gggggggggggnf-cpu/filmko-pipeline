@@ -194,3 +194,22 @@ if MODE == 'codes':
             bad.append(p + ':other-field-changed')
     print('APPCFG CODES: ' + ('FAIL ' + ','.join(bad) if bad else 'PASS'))
     raise SystemExit(1 if bad else 0)
+
+if MODE == 'provstate':
+    key = (os.environ.get('PSKEY') or '').strip()
+    val = (os.environ.get('PSVAL') or '').strip().lower()
+    if not key or val not in ('true', 'false'):
+        print('provstate: need PSKEY and PSVAL true|false')
+        raise SystemExit(1)
+    p = MAIN
+    before = get(p, 'hub/provider_state') or {}
+    fields = dict(before)
+    fields[key] = {'booleanValue': val == 'true'}
+    ok = patch(p, fields)
+    got = (get(p, 'hub/provider_state') or {}).get(key, {}).get('booleanValue')
+    print(p, 'WRITE', ok, key, '=', got)
+    if got != (val == 'true'):
+        print('PROVSTATE: FAIL')
+        raise SystemExit(1)
+    print('PROVSTATE: PASS')
+    raise SystemExit(0)
