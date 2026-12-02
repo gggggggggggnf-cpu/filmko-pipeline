@@ -216,10 +216,7 @@ if MODE == 'provstate':
         print('provstate: need PSKEY and PSVAL true|false')
         raise SystemExit(1)
     p = MAIN
-    before = get(p, 'hub/provider_state') or {}
-    fields = dict(before)
-    fields[key] = {'booleanValue': val == 'true'}
-    ok = patch(p, fields)
+    ok = patch(p, {key: {'booleanValue': val == 'true'}})
     got = (get(p, 'hub/provider_state') or {}).get(key, {}).get('booleanValue')
     print(p, 'WRITE', ok, key, '=', got)
     if got != (val == 'true'):
