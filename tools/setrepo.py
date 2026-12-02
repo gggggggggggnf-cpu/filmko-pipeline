@@ -16,6 +16,7 @@ for proj in ('filmko-main', 'filmko-alt'):
     except Exception as e: print(proj, 'list config failed', getattr(e, 'code', e)); continue
     for d in docs:
         name = d['name'].split('/')[-1]
+        print(proj, 'doc config/%s fields:' % name, ' '.join(sorted((d.get('fields') or {}).keys()))[:400])
         for k, v in (d.get('fields') or {}).items():
             sv = v.get('stringValue')
             if isinstance(sv, str) and ('filmko-videos' in sv or 'filmko-pipeline' in sv or k.lower() in ('repo', 'ghrepo', 'github_repo')):
