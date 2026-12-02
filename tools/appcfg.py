@@ -99,3 +99,27 @@ if MODE == 'set':
             bad.append(p + ' lost ' + ','.join(lost))
     print('APPCFG: ' + ('FAIL ' + ','.join(bad) if bad else 'PASS'))
     raise SystemExit(1 if bad else 0)
+
+if MODE == 'url':
+    url = (os.environ.get('APKURL') or '').strip()
+    url2 = (os.environ.get('APKURL2') or '').strip()
+    want = {}
+    if url:
+        want['apkUrl'] = {'stringValue': url}
+    if url2:
+        want['apkUrl2'] = {'stringValue': url2}
+    if not want:
+        print('url: nothing to write')
+        raise SystemExit(1)
+    bad = []
+    for p in (MAIN, ALT):
+        before = flat(get(p) or {})
+        print(p, 'BEFORE apkUrl', before.get('apkUrl'), '| apkUrl2', before.get('apkUrl2'))
+        ok = patch(p, want)
+        after = flat(get(p) or {})
+        print(p, 'WRITE', ok, 'AFTER apkUrl', after.get('apkUrl'), '| apkUrl2', after.get('apkUrl2'))
+        for k, v in want.items():
+            if str(after.get(k)) != v['stringValue']:
+                bad.append(f'{p}.{k}={after.get(k)}')
+    print('APPCFG URL: ' + ('FAIL ' + ','.join(bad) if bad else 'PASS'))
+    raise SystemExit(1 if bad else 0)
