@@ -123,3 +123,24 @@ if MODE == 'url':
                 bad.append(f'{p}.{k}={after.get(k)}')
     print('APPCFG URL: ' + ('FAIL ' + ','.join(bad) if bad else 'PASS'))
     raise SystemExit(1 if bad else 0)
+
+if MODE == 'urls':
+    raw = (os.environ.get('APKURLS') or '').strip()
+    urls = [u.strip() for u in raw.split(',') if u.strip()]
+    if not urls:
+        print('urls: nothing to write')
+        raise SystemExit(1)
+    want = {'apkUrls': {'arrayValue': {'values': [{'stringValue': u} for u in urls]}}}
+    bad = []
+    for p in (MAIN, ALT):
+        before = flat(get(p) or {})
+        print(p, 'BEFORE apkUrls', before.get('apkUrls'))
+        ok = patch(p, want)
+        after = flat(get(p) or {})
+        print(p, 'WRITE', ok, 'AFTER apkUrls', after.get('apkUrls'), '| apkUrl', after.get('apkUrl'))
+        if after.get('apkUrls') != urls:
+            bad.append(p)
+        if 'github.com' in str(after.get('apkUrl')) + str(after.get('apkUrl2')) + str(after.get('apkUrls')):
+            bad.append(p + ':github-left')
+    print('APPCFG URLS: ' + ('FAIL ' + ','.join(bad) if bad else 'PASS'))
+    raise SystemExit(1 if bad else 0)
