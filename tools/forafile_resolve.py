@@ -16,10 +16,12 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
 
-def hit(op, req):
+def hit(op, req, limit=None):
     try:
         r = op.open(req, timeout=120)
-        body = r.read()
+        # the step-2 POST redirects to the file itself: reading it whole would download the
+        # entire episode (1.1 GB) once per link. A few bytes are enough to learn the final url.
+        body = r.read(limit) if limit else r.read()
         if r.headers.get("Content-Encoding") == "gzip":
             body = gzip.decompress(body)
         return r.status, r.geturl(), r.headers, body
@@ -46,7 +48,7 @@ def resolve(page, tries=3):
                                        "adblock_detected": "0"}).encode()
         st2, final2, h2, b2 = hit(op, urllib.request.Request(
             page, data=data, headers={"User-Agent": UA, "Referer": page,
-                                      "Content-Type": "application/x-www-form-urlencoded"}))
+                                      "Content-Type": "application/x-www-form-urlencoded"}), limit=1024)
         if st2 not in (200, 206) or "sfile" not in final2:
             last = "post %s" % st2
             time.sleep(3 + attempt * 5)
