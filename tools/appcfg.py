@@ -31,8 +31,8 @@ def call(method, u, data=None):
             return e.code, {}
 
 
-def get(p):
-    s, j = call('GET', (B % p) + '/config/app')
+def get(p, path='config/app'):
+    s, j = call('GET', (B % p) + '/' + path)
     return (j.get('fields') or {}) if s == 200 else None
 
 
@@ -144,3 +144,29 @@ if MODE == 'urls':
             bad.append(p + ':github-left')
     print('APPCFG URLS: ' + ('FAIL ' + ','.join(bad) if bad else 'PASS'))
     raise SystemExit(1 if bad else 0)
+
+if MODE == 'credset':
+    did = (os.environ.get('CREDID') or '').strip()
+    prov = (os.environ.get('CREDPROV') or '').strip().lower()
+    name = (os.environ.get('CREDNAME') or prov).strip()
+    sealed = (os.environ.get('CREDSEALED') or '').strip()
+    db = (os.environ.get('CREDDB') or 'main').strip().lower()
+    if not did or not prov or not sealed.startswith('1.1.'):
+        print('credset: need CREDID, CREDPROV and a sealed _c')
+        raise SystemExit(1)
+    fields = {'provider': {'stringValue': prov}, 'name': {'stringValue': name},
+              'at': {'integerValue': str(int(time.time() * 1000))},
+              '_c': {'stringValue': sealed}}
+    targets = [MAIN, ALT] if db == 'both' else ([ALT] if db == 'alt' else [MAIN])
+    for p in targets:
+        code, _ = call('PATCH', (B % p) + '/config/provider_creds/' + urllib.parse.quote(did), {'fields': fields})
+        back = get(p, 'config/provider_creds/' + did) or {}
+        ok = (code == 200 and (back.get('provider') or {}).get('stringValue') == prov
+              and (back.get('_c') or {}).get('stringValue', '').startswith('1.1.'))
+        print(p, 'credset', 'OK' if ok else 'FAILED', 'code', code, 'provider', (back.get('provider') or {}).get('stringValue'),
+              'name', (back.get('name') or {}).get('stringValue'),
+              'sealed chars', len((back.get('_c') or {}).get('stringValue', '')))
+        if not ok:
+            raise SystemExit(1)
+    print('CREDSET: PASS')
+    raise SystemExit(0)
