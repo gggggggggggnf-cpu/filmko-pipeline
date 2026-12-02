@@ -59,6 +59,15 @@ on:
       delpaths:
         type: string
         default: ""
+      tid:
+        type: string
+        default: ""
+      vid:
+        type: string
+        default: ""
+      dryrun:
+        type: string
+        default: "0"
 permissions:
   contents: read
 jobs:
@@ -85,6 +94,9 @@ jobs:
       DUMPPATH: ${{ inputs.dumppath }}
       DUMPN: ${{ inputs.dumpn }}
       DELPATHS: ${{ inputs.delpaths }}
+      TID: ${{ inputs.tid }}
+      VID: ${{ inputs.vid }}
+      DRYRUN: ${{ inputs.dryrun }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
