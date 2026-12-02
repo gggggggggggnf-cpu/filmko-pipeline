@@ -31,33 +31,31 @@ jobs:
                 "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
           cj = http.cookiejar.CookieJar()
           op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-          def hit(req):
-              try:
-                  r = op.open(req, timeout=45)
-                  body = r.read()
-                  if r.headers.get("Content-Encoding") == "gzip":
-                      body = gzip.decompress(body)
-                  return r.status, body.decode("utf-8", "replace")
-              except urllib.error.HTTPError as e:
-                  return e.code, e.read().decode("utf-8", "replace")
-              except Exception as e:
-                  return 0, "EXC %s" % e
           g = urllib.request.Request(url, headers={"User-Agent": ua, "Referer": "https://cimanow.cc/"})
-          st, body = hit(g)
-          print("GET status=%s bytes=%d title=%s" % (st, len(body), (re.search(r"<title>([^<]*)", body) or [None, ""])[1][:60]))
+          r = op.open(g, timeout=45); gb = r.read(); st = r.status
+          print("GET status=%s bytes=%d title=%s" % (st, len(gb), (re.search(r"<title>([^<]*)", gb.decode('utf-8','replace')) or [None,""])[1][:60]))
           data = urllib.parse.urlencode({"op": "download2", "id": fid, "rand": "", "referer": "",
                                          "method_free": "", "method_premium": "", "adblock_detected": "0"}).encode()
           p = urllib.request.Request(url, data=data, headers={"User-Agent": ua, "Referer": url,
                                                               "Content-Type": "application/x-www-form-urlencoded"})
-          st2, body2 = hit(p)
-          print("POST status=%s bytes=%d title=%s" % (st2, len(body2), (re.search(r"<title>([^<]*)", body2) or [None, ""])[1][:60]))
-          links = re.findall(r"https?://[^\"' <>]{10,200}", body2)
-          good = [l for l in links if re.search(r"\.mp4|download", l, re.I)]
-          print("LINKS %d" % len(good))
-          for l in good[:6]:
-              print("  " + l[:180])
-          for marker in ("Wrong IP", "Skipped countdown", "You have to wait", "Attention Required", "Just a moment"):
-              if marker.lower() in body2.lower():
-                  print("MARKER %s" % marker)
-          print("RESULT %s" % ("GOT LINK" if good else "no link"))
+          r2 = op.open(p, timeout=120)
+          print("POST status=%s final_url=%s" % (r2.status, r2.geturl()[:220]))
+          for h in ("Content-Type", "Content-Length", "Content-Disposition", "Location", "Accept-Ranges"):
+              v = r2.headers.get(h)
+              if v: print("HDR %s: %s" % (h, str(v)[:200]))
+          head = r2.read(2048)
+          print("FIRSTBYTES %d %r" % (len(head), head[:120]))
+          r2.close()
+          final = r2.geturl()
+          if final and final != url:
+              rq = urllib.request.Request(final, headers={"User-Agent": ua, "Referer": url, "Range": "bytes=0-1023"})
+              try:
+                  r3 = op.open(rq, timeout=45)
+                  b3 = r3.read(1024)
+                  print("DIRECT-GET status=%s bytes=%d type=%s ranges=%s" % (r3.status, len(b3), r3.headers.get("Content-Type"), r3.headers.get("Accept-Ranges")))
+                  print("RESULT direct link works with GET: %s" % final[:200])
+              except Exception as e:
+                  print("DIRECT-GET failed: %s" % e)
+          else:
+              print("RESULT no redirect: the POST itself streams the file, no shareable GET url")
           PY
