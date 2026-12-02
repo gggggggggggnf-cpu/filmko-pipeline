@@ -29,6 +29,9 @@ ext_targets_effective() { # -> the EXT_TARGETS lines this run may use
       *" $p "*) echo "ext_targets: dropped provider $p" >&2; continue ;;
       *" $n "*) echo "ext_targets: dropped target $n ($p)" >&2; continue ;;
     esac
+    if provider_failed "$n"; then
+      echo "ext_targets: $n failed two runs in a row - dropped from the target list" >&2; continue
+    fi
     have="$have$n "
     printf '%s\n' "$line"
   done <<< "${EXT_TARGETS:-}"
@@ -47,6 +50,9 @@ ext_targets_effective() { # -> the EXT_TARGETS lines this run may use
     esac
     if provider_disabled "$cname"; then
       echo "ext_targets: $cname is off in provider_state - panel credential skipped" >&2; continue
+    fi
+    if provider_failed "$cname"; then
+      echo "ext_targets: $cname failed two runs in a row - dropped from the target list" >&2; continue
     fi
     case "$have" in
       *" $cname "*) echo "ext_targets: $cname already configured - panel copy ignored" >&2; continue ;;
@@ -90,6 +96,19 @@ PYX
     [ -z "$_DISABLED_CACHE" ] && _DISABLED_CACHE="~none~"
   fi
   case " $_DISABLED_CACHE " in *" $1 "*) return 0 ;; *) return 1 ;; esac
+}
+
+# the rule that removes a provider that stops: two failed runs in a row and it is out of the list,
+# replaced in the same change so the library never sits at exactly the floor (hub/provider_health)
+_FAILED_CACHE=""
+provider_failed() { # name -> 0 if it failed the last two runs
+  if [ -z "$_FAILED_CACHE" ]; then
+    local here
+    here="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+    _FAILED_CACHE="$(python3 "$here/provider_health.py" fails 2>/dev/null | tr '\n' ' ')"
+    [ -z "$_FAILED_CACHE" ] && _FAILED_CACHE="~none~"
+  fi
+  case " $_FAILED_CACHE " in *" $1 "*) return 0 ;; *) return 1 ;; esac
 }
 
 # ---- sealed secrets: a doc whose payload is a _c field sealed with SEAL_KEY ----
