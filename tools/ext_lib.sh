@@ -11,8 +11,17 @@
 # through. EXT_DROP names providers to ignore (comma list, matched against both the provider and the
 # name column) so a target can be retired without rewriting the EXT_TARGETS secret; EXT_EXTRA
 # appends target lines (same provider|name|credential|base shape) the secret does not carry.
+provider_creds_targets() { # -> target lines from config/provider_creds/*, warnings on stderr
+  local here
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+  [ -n "${here:-}" ] && [ -f "$here/provider_creds.py" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 "$here/provider_creds.py" || true
+  return 0
+}
+
 ext_targets_effective() { # -> the EXT_TARGETS lines this run may use
-  local line p n drop=" ${EXT_DROP:-} "
+  local line p n drop=" ${EXT_DROP:-} " have=" "
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     p="${line%%|*}"; n="$(printf '%s' "$line" | cut -d'|' -f2)"
@@ -20,9 +29,31 @@ ext_targets_effective() { # -> the EXT_TARGETS lines this run may use
       *" $p "*) echo "ext_targets: dropped provider $p" >&2; continue ;;
       *" $n "*) echo "ext_targets: dropped target $n ($p)" >&2; continue ;;
     esac
+    have="$have$n "
     printf '%s\n' "$line"
   done <<< "${EXT_TARGETS:-}"
-  [ -n "${EXT_EXTRA:-}" ] && printf '%s\n' "$EXT_EXTRA"
+  if [ -n "${EXT_EXTRA:-}" ]; then
+    printf '%s\n' "$EXT_EXTRA"
+    while IFS='|' read -r p n _; do [ -n "${n:-}" ] && have="$have$n "; done <<< "$EXT_EXTRA"
+  fi
+  # credentials added from the admin app: config/provider_creds/<provider>, _c sealed with SEAL_KEY.
+  # A doc that will not unseal is skipped by name; provider_state false always wins over a stored one.
+  local cprov cname ccred cbase
+  while IFS='|' read -r cprov cname ccred cbase; do
+    [ -n "${cprov:-}" ] && [ -n "${ccred:-}" ] && [ -n "${cbase:-}" ] || continue
+    case "$drop" in
+      *" $cprov "*) echo "ext_targets: dropped provider $cprov (panel)" >&2; continue ;;
+      *" $cname "*) echo "ext_targets: dropped target $cname ($cprov, panel)" >&2; continue ;;
+    esac
+    if provider_disabled "$cname"; then
+      echo "ext_targets: $cname is off in provider_state - panel credential skipped" >&2; continue
+    fi
+    case "$have" in
+      *" $cname "*) echo "ext_targets: $cname already configured - panel copy ignored" >&2; continue ;;
+    esac
+    have="$have$cname "
+    printf '%s\n' "$cprov|$cname|$ccred|$cbase"
+  done <<< "$(provider_creds_targets)"
   return 0
 }
 
