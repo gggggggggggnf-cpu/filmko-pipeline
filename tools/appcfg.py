@@ -292,3 +292,51 @@ if MODE == 'dump':
             d = get(p, path) or {}
             print(p, path, json.dumps({k: list(v.values())[0] for k, v in d.items()}, ensure_ascii=False)[:800])
     raise SystemExit(0)
+
+if MODE == 'vmorphans':
+    for p in (MAIN,):
+        vm = list_docs(p, 'vmirrors')
+        refs = {}
+        titles = list_docs(p, 'titles')
+        pub = {}
+        for tid in titles:
+            f = get(p, 'titles/' + tid) or {}
+            pub[tid] = bool((f.get('published') or {}).get('booleanValue'))
+            for k, v in f.items():
+                if not (k.startswith('play') or k.startswith('dl')):
+                    continue
+                u = (v or {}).get('stringValue') or ''
+                for vid in vm:
+                    if vid in u:
+                        refs.setdefault(vid, set()).add('titles/' + tid)
+            for ed in list_docs(p, 'titles/' + tid + '/episodes'):
+                ef = get(p, 'titles/%s/episodes/%s' % (tid, ed)) or {}
+                for k, v in ef.items():
+                    if not (k.startswith('play') or k.startswith('dl')):
+                        continue
+                    u = (v or {}).get('stringValue') or ''
+                    for vid in vm:
+                        if vid in u:
+                            refs.setdefault(vid, set()).add('titles/%s/episodes/%s' % (tid, ed))
+        print(p, 'vmirrors', len(vm), 'titles', len(titles), 'published', sum(1 for x in pub.values() if x))
+        orphans = [v for v in vm if v not in refs]
+        print(p, 'ORPHAN VIDEOS (copies but nothing points at them):', len(orphans))
+        for vid in orphans:
+            f = get(p, 'vmirrors/' + vid) or {}
+            quals = sorted({k.rsplit('_', 1)[-1] for k in f})
+            urls = sum(len((v or {}).get('arrayValue', {}).get('values', [])) for v in f.values())
+            provs = set()
+            for v in f.values():
+                for x in (v or {}).get('arrayValue', {}).get('values', []):
+                    u = x.get('stringValue', '')
+                    provs.add('tg' if u.startswith('tg://') else 'kd' if u.startswith('kd://') else 'pd' if 'pixeldrain' in u else 'hf' if 'huggingface' in u else 'other')
+            print('  ORPHAN', vid, 'qualities', quals, 'urls', urls, 'providers', sorted(provs))
+        unpub = [(t, refs.get(t, set())) for t in titles if not pub.get(t)]
+        print(p, 'unpublished titles:', [(t, sorted(r)[:3]) for t, r in unpub][:20])
+        for t, r in unpub[:20]:
+            f = get(p, 'titles/' + t) or {}
+            nm = (f.get('name') or {}).get('stringValue')
+            yr = (f.get('year') or {}).get('stringValue')
+            tm = (f.get('tmdbId') or {}).get('stringValue')
+            print('   UNPUB', t, json.dumps(nm, ensure_ascii=False)[:40], yr, 'tmdb', tm, 'refs', sorted(r)[:2])
+    raise SystemExit(0)
