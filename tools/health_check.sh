@@ -29,10 +29,18 @@ fsget() { curl -sf -H "Authorization: Bearer $TOKEN" "$FS/$1"; }
 fspatch() { curl -sf -X PATCH "$FS/$1" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "$2" >/dev/null; }
 
 # ---- id list ----
+# moved.txt only lists ids that left GitHub through publish_ext. Anything that landed in vmirrors by
+# another path (a repair, an intake, a manual upload) was invisible to this sweep, which is how files
+# sat below the copy floor without anyone being told. The library itself is the source of truth:
+# every id with a vmirrors record is swept, and moved.txt is added on top.
 if [ -n "${ID:-}" ]; then ids="$ID"; else
   ids="$(gh release download moved -R "$REPO" -p moved.txt -O - --clobber 2>/dev/null | grep -v '^#' || true)"
+  vm_ids="$(curl -sf -H "Authorization: Bearer $TOKEN" "$FS/vmirrors?pageSize=300" \
+            | jq -r '.documents[]?.name | split("/") | last' 2>/dev/null || true)"
+  ids="$(printf '%s\n%s\n' "$ids" "$vm_ids" | sed '/^$/d' | sort -u)"
+  echo "sweep: $(printf '%s\n' "$ids" | sed '/^$/d' | wc -l) id(s) from moved.txt + vmirrors"
 fi
-[ -n "$ids" ] || { echo "no moved ids (registry empty) - nothing to check"; ids=""; }
+[ -n "$ids" ] || { echo "no ids to check - nothing to do"; ids=""; }
 
 declare -A prov_cred prov_base prov_status prov_copies
 while IFS='|' read -r p pn pc pb; do
