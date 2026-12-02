@@ -1,0 +1,33 @@
+name: forafile-resolve
+run-name: forafile-resolve ${{ inputs.in_path }}
+on:
+  workflow_dispatch:
+    inputs:
+      in_path:
+        description: 'mapping json in the repo'
+        type: string
+        default: 'catalog/in/talae3.json'
+permissions:
+  contents: write
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: resolve every page url to a file link
+        env:
+          IN: ${{ inputs.in_path }}
+          OUT: catalog/resolved.json
+        run: python3 tools/forafile_resolve.py
+      - name: commit the resolved mapping
+        if: always()
+        run: |
+          git config user.name filmko-bot
+          git config user.email bot@filmko.local
+          git add catalog/resolved.json || true
+          git commit -m "forafile: resolved links for $(basename ${{ inputs.in_path }})" || echo "no change"
+          git push || true
