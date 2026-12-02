@@ -435,6 +435,10 @@ if MODE == 'qrn':
     # commit fails and nothing is assigned, so a number can never be handed out twice.
     dry = (os.environ.get('DRYRUN') or '0') == '1'
     bad = []
+    # commit wants a bare resource name, not the https url the REST reads return
+    def dn(url_or_path):
+        tail = url_or_path.split('/documents/', 1)[1] if '/documents/' in url_or_path else url_or_path.lstrip('/')
+        return 'projects/%s/databases/(default)/documents/%s' % (p, tail)
     for p in (MAIN, ALT):
         cpath = 'hub/qrno'
         s, cdoc = call('GET', (B % p) + '/' + cpath)
@@ -465,18 +469,18 @@ if MODE == 'qrn':
             continue
         writes = []
         if ctime:
-            writes.append({'update': {'name': '%s/%s' % (B % p, cpath),
+            writes.append({'update': {'name': dn(cpath),
                                       'fields': {'next': i(nextno + len(need))}},
                            'updateMask': {'fieldPaths': ['next']},
                            'currentDocument': {'updateTime': ctime}})
         else:
-            writes.append({'update': {'name': '%s/%s' % (B % p, cpath),
+            writes.append({'update': {'name': dn(cpath),
                                       'fields': {'next': i(nextno + len(need))}},
                            'updateMask': {'fieldPaths': ['next']}})
         assigned = []
         for k, d in enumerate(need):
             no = nextno + k
-            writes.append({'update': {'name': d['name'], 'fields': {'no': i(no)}},
+            writes.append({'update': {'name': dn(d['name']), 'fields': {'no': i(no)}},
                            'updateMask': {'fieldPaths': ['no']}})
             assigned.append((d['name'].rsplit('/', 1)[-1], no))
         s3, r3 = call('POST', (B % p) + ':commit', {'writes': writes})
