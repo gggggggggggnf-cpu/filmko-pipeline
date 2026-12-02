@@ -16,7 +16,7 @@ on:
       enforce:
         description: 'true = actually prune copies over a provider cap'
         type: boolean
-        default: true
+        default: false
 permissions:
   contents: read
 jobs:
