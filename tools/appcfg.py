@@ -247,17 +247,19 @@ if MODE == 'creddel':
 
 if MODE == 'unset':
     key = (os.environ.get('UNSETKEY') or '').strip()
+    keys = [k.strip() for k in key.split(',') if k.strip()]
     path = (os.environ.get('UNSETPATH') or 'config/app').strip()
     if not key:
         print('unset: need UNSETKEY')
         raise SystemExit(1)
     for p in (MAIN, ALT):
         before = get(p, path) or {}
-        ok = unset(p, key, path)
+        ok = True
+        for k in keys:
+            ok = unset(p, k, path) and ok
         after = get(p, path) or {}
-        print(p, 'unset', key, 'from', path, 'OK' if ok else 'FAILED',
-              '| present before', key in before, '| present after', key in after,
-              '| fields now', sorted(after)[:12])
+        print(p, 'unset', ','.join(keys), 'from', path, 'OK' if ok else 'FAILED',
+              '| before', [k for k in keys if k in before], '| after', [k for k in keys if k in after])
     print('UNSET: done')
     raise SystemExit(0)
 
@@ -405,7 +407,7 @@ if MODE == 'linkfill':
         if dry:
             print(p, 'DRY - nothing written')
             continue
-        ok = patch(p, fields)
+        ok = patch(p, fields, 'titles/' + tid)
         back = get(p, 'titles/' + tid) or {}
         got = {}
         for k in sorted(fields):
