@@ -1,0 +1,91 @@
+name: listing
+run-name: listing ${{ inputs.sections }} jobs=${{ inputs.max_jobs }}
+on:
+  workflow_dispatch:
+    inputs:
+      sections:
+        description: 'comma list: ar_movie,fo_movie,ar_series,fo_series'
+        type: string
+        default: 'ar_movie,fo_movie,ar_series,fo_series'
+      pages:
+        description: 'pages per section, "auto" = probe until an empty page (max 120)'
+        type: string
+        default: 'auto'
+      max_jobs:
+        description: 'cap on parallel harvest jobs'
+        type: string
+        default: '100'
+      merge_only:
+        description: 'skip harvesting, only merge what is already in catalog/master.json'
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  plan:
+    if: ${{ !inputs.merge_only }}
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        run: |
+          python3 - "${{ inputs.sections }}" "${{ inputs.pages }}" "${{ inputs.max_jobs }}" <<'PY'
+          import json, sys
+          secs = [s.strip() for s in sys.argv[1].split(',') if s.strip()]
+          pages = sys.argv[2].strip()
+          cap = int(sys.argv[3])
+          per = {'ar_movie': 29, 'fo_movie': 84, 'ar_series': 48, 'fo_series': 37}
+          tasks = []
+          for s in secs:
+              n = per.get(s, 30) if pages == 'auto' else int(pages)
+              tasks += [{'section': s, 'page': p} for p in range(1, n + 1)]
+          tasks = tasks[:cap]
+          print('plan: %d jobs' % len(tasks), file=sys.stderr)
+          print('matrix=' + json.dumps({'include': tasks}), file=open(__import__('os').environ['GITHUB_OUTPUT'], 'a'))
+          PY
+  harvest:
+    needs: plan
+    if: ${{ !inputs.merge_only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 100
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python3 -m pip install --quiet playwright && python3 -m playwright install --with-deps chromium
+      - name: page
+        env:
+          SECTION: ${{ matrix.section }}
+          PAGE: ${{ matrix.page }}
+          OUT: chunks/${{ matrix.section }}-${{ matrix.page }}.json
+        run: mkdir -p chunks && python3 tools/list_page.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chunk-${{ matrix.section }}-${{ matrix.page }}
+          path: chunks/
+          if-no-files-found: warn
+  merge:
+    needs: [harvest]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: chunks
+          merge-multiple: true
+      - name: merge into catalog/master.json
+        run: python3 tools/list_merge.py
+      - name: commit
+        run: |
+          git config user.name filmko-bot
+          git config user.email bot@filmko.local
+          git add catalog/master.json
+          git commit -m "listing: master list refresh ($(python3 -c "import json;d=json.load(open('catalog/master.json'));print(d['count'],d['bySection'])"))" || echo "no change"
+          git push
