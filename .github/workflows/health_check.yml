@@ -32,7 +32,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: python3 -m pip install --quiet huggingface_hub
+      - run: python3 -m pip install --quiet huggingface_hub pyjwt cryptography
       - name: verify copies, re-replicate, keep-alive, write config docs
         shell: bash
         run: bash tools/health_check.sh
