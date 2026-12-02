@@ -172,3 +172,25 @@ if MODE == 'credset':
             raise SystemExit(1)
     print('CREDSET: PASS')
     raise SystemExit(0)
+
+if MODE == 'codes':
+    latest = (os.environ.get('LATEST') or '').strip()
+    mini = (os.environ.get('MINC') or '').strip()
+    if not latest or not mini:
+        print('codes: need LATEST and MINC')
+        raise SystemExit(1)
+    want = {'latestCode': {'integerValue': latest}, 'minCode': {'integerValue': mini}}
+    bad = []
+    for p in (MAIN, ALT):
+        before = flat(get(p) or {})
+        ok = patch(p, want)
+        after = flat(get(p) or {})
+        print(p, 'WRITE', ok, 'latestCode', before.get('latestCode'), '->', after.get('latestCode'),
+              '| minCode', before.get('minCode'), '->', after.get('minCode'),
+              '| apkUrl', after.get('apkUrl'), '| latestName', after.get('latestName'))
+        if str(after.get('latestCode')) != latest or str(after.get('minCode')) != mini:
+            bad.append(p)
+        if after.get('apkUrl') != before.get('apkUrl') or str(after.get('apkSha256')) != str(before.get('apkSha256')):
+            bad.append(p + ':other-field-changed')
+    print('APPCFG CODES: ' + ('FAIL ' + ','.join(bad) if bad else 'PASS'))
+    raise SystemExit(1 if bad else 0)
