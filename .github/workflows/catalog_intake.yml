@@ -1,0 +1,42 @@
+name: catalog-intake
+run-name: catalog-intake ${{ inputs.db }} ${{ inputs.dry_run && '(dry)' || '' }}
+on:
+  workflow_dispatch:
+    inputs:
+      items:
+        description: 'JSON array of works (inline, keep under ~50 KB - use items_url for bigger lists)'
+        type: string
+        default: ''
+      items_url:
+        description: 'URL returning the same JSON array (for large lists)'
+        type: string
+        default: ''
+      dry_run:
+        description: 'true = resolve and report, write nothing'
+        type: boolean
+        default: true
+      db:
+        description: 'main | alt | both'
+        type: string
+        default: 'both'
+permissions:
+  contents: read
+jobs:
+  intake:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      ITEMS: ${{ inputs.items }}
+      ITEMS_URL: ${{ inputs.items_url }}
+      DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+      DB: ${{ inputs.db }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python3 -m pip install --quiet pyjwt cryptography
+      - name: write the catalog
+        shell: bash
+        run: python3 tools/catalog_intake.py
