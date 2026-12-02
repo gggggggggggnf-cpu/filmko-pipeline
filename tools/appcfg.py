@@ -395,8 +395,11 @@ if MODE == 'linkfill':
             if not urls:
                 continue
             urls.sort(key=lambda u: 0 if 'pixeldrain' in u else (1 if 'huggingface' in u else 2))
-            fields['play' + q] = {'stringValue': urls[0]}
-            fields['dl' + q] = {'stringValue': urls[0]}
+            # the app resolves flk://<videoId>/<file>.flk through vmirrors, exactly like publish_ext writes it;
+            # a raw provider url here is not the shape the player expects.
+            ref = 'flk://%s/%s-%s.flk' % (vid, vid, q)
+            fields['play' + q] = {'stringValue': ref}
+            fields['dl' + q] = {'stringValue': ref}
         if not fields:
             print(p, 'no usable http url for', vid)
             continue
