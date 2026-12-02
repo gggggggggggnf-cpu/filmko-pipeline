@@ -302,7 +302,7 @@ def apply_item(fs, item, plan, dry):
                 fname = "%s_%s" % (vid, key)
                 have_u = [x.get("stringValue", "") for x in ((vm_existing.get(fname) or {}).get("arrayValue") or {}).get("values", [])]
                 if url not in have_u:
-                    vm_fields[fname] = {"arrayValue": {"values": [{"stringValue": u} for u in have_u + [url]}]}
+                    vm_fields[fname] = {"arrayValue": {"values": [{"stringValue": u} for u in have_u + [url]]}}
                 fields["play" + key] = s(url)
                 fields["dl" + key] = s(url)
             if dry:
