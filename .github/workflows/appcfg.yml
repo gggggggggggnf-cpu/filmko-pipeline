@@ -56,6 +56,9 @@ on:
       dumpn:
         type: string
         default: "3"
+      delpaths:
+        type: string
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -81,6 +84,7 @@ jobs:
       UNSETPATH: ${{ inputs.unsetpath }}
       DUMPPATH: ${{ inputs.dumppath }}
       DUMPN: ${{ inputs.dumpn }}
+      DELPATHS: ${{ inputs.delpaths }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
