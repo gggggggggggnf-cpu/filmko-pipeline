@@ -288,6 +288,18 @@ if MODE == 'dump':
                     vf = get(p, 'vmirrors/' + vm[0]) or {}
                     print('VM', vm[0], json.dumps({k: (v.get('arrayValue', {}).get('values', []) and
                           [x.get('stringValue', '')[:60] for x in v['arrayValue']['values']][:2]) for k, v in vf.items()}, ensure_ascii=False)[:600])
+        elif "/" not in path:
+            ids = list_docs(p, path)
+            print(p, path, len(ids), "documents")
+            for did in ids[:limit]:
+                d = get(p, path + "/" + did) or {}
+                flatd = {}
+                for k, v in d.items():
+                    if "arrayValue" in v:
+                        flatd[k] = "[%d]" % len(v["arrayValue"].get("values", []))
+                    else:
+                        flatd[k] = list(v.values())[0] if v else None
+                print(" D", did, json.dumps(flatd, ensure_ascii=False)[:400])
         else:
             d = get(p, path) or {}
             print(p, path, json.dumps({k: list(v.values())[0] for k, v in d.items()}, ensure_ascii=False)[:800])
