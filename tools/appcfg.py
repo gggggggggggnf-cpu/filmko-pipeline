@@ -435,3 +435,60 @@ if MODE == 'vmfull':
             for x in (v.get('arrayValue') or {}).get('values', []):
                 print('  ', k, '=', x.get('stringValue', ''))
     raise SystemExit(0)
+
+if MODE == 'repair':
+    import re as _re
+    dry = (os.environ.get('DRYRUN') or '1') == '1'
+    totals = {}
+    for p in (MAIN, ALT):
+        fixed_t, fixed_f, skipped = 0, 0, []
+        for tid in list_docs(p, 'titles'):
+            f = get(p, 'titles/' + tid) or {}
+            docs = [('titles/' + tid, f, tid)]
+            for ed in list_docs(p, 'titles/' + tid + '/episodes'):
+                docs.append(('titles/%s/episodes/%s' % (tid, ed), get(p, 'titles/%s/episodes/%s' % (tid, ed)) or {}, ed))
+            for path, d, label in docs:
+                plays = {k: (v or {}).get('stringValue', '') for k, v in d.items() if k.startswith('play')}
+                vids = set()
+                for u in plays.values():
+                    m = _re.match(r'^flk://([^/]+)/', u or '')
+                    if m:
+                        vids.add(m.group(1))
+                if not vids:
+                    if (d.get('name') or {}).get('stringValue'):
+                        skipped.append((label, 'no play field to learn the video id from'))
+                    continue
+                fields = {}
+                for vid in vids:
+                    vm = get(p, 'vmirrors/' + vid) or {}
+                    for k in sorted(vm):
+                        if not k.startswith(vid + '_'):
+                            continue
+                        q = k.rsplit('_', 1)[-1]
+                        if plays.get('play' + q):
+                            continue
+                        ref = 'flk://%s/%s-%s.flk' % (vid, vid, q)
+                        fields['play' + q] = {'stringValue': ref}
+                        fields['dl' + q] = {'stringValue': ref}
+                if not fields:
+                    continue
+                print(p, path, 'fill', sorted(fields), ('DRY' if dry else ''))
+                if dry:
+                    fixed_t += 1
+                    continue
+                if patch(p, fields, path):
+                    back = get(p, path) or {}
+                    bad = [k for k in fields if not (back.get(k) or {}).get('stringValue')]
+                    if bad:
+                        print(p, path, 'READBACK MISSING', bad)
+                    else:
+                        fixed_t += 1
+                        fixed_f += len(fields)
+                else:
+                    print(p, path, 'WRITE FAILED')
+        totals[p] = [fixed_t, fixed_f, len(skipped)]
+        print(p, 'repair:', fixed_t, 'docs updated,', fixed_f, 'fields,', len(skipped), 'without a video id')
+        for lbl, why in skipped[:10]:
+            print('   skipped', lbl, '-', why)
+    print('REPAIR:', json.dumps(totals), 'DRY' if dry else 'WRITTEN')
+    raise SystemExit(0)
