@@ -14,6 +14,9 @@ on:
       apksha:
         type: string
         default: ""
+      apkurls:
+        type: string
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -25,6 +28,7 @@ jobs:
       APKURL: ${{ inputs.apkurl }}
       APKSIZE: ${{ inputs.apksize }}
       APKSHA: ${{ inputs.apksha }}
+      APKURLS: ${{ inputs.apkurls }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
