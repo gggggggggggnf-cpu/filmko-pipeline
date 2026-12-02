@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 """provider_creds.py - target lines added from the admin app, no deploy needed.
 
-Reads config/provider_creds/<provider> on the filmko databases, unseals the _c
-field with SEAL_KEY (same envelope as the other sealed docs: "1.1." + base64url of
-iv(12) || ciphertext || tag(16), AES-256-GCM, AAD = the doc path), and prints one
-target line per doc in ext_lib's shape:
+Reads provider credentials out of Firestore, unseals the _c field with SEAL_KEY
+(same envelope as the other sealed docs: "1.1." + base64url of iv(12) ||
+ciphertext || tag(16), AES-256-GCM, AAD = the doc path), and prints one target
+line per credential in ext_lib's shape:
 
     provider|name|credential|base
+
+Two shapes are read, because Firestore cannot store a document at
+config/provider_creds/<provider> (three segments - a document path alternates
+collection/document):
+  a) top-level collection provider_creds, one doc per provider
+  b) one document config/provider_creds with a map field per provider
 
 Warnings go to stderr. A doc that cannot be used is skipped by name and the run
 carries on with the targets it already had. A token is never printed: only the
 target line carries it, and that goes to the caller's loop, not to a log.
-
-A provider that hub/provider_state marks false is skipped here, and ext_lib
-checks the same flag again before it uploads.
 """
 import base64
 import json
@@ -25,7 +28,8 @@ import urllib.parse
 import urllib.request
 
 ADAPTERS = {"pixeldrain", "hf", "kdrive", "pcloud", "cloudinary", "telegram"}
-COLLECTION = "config/provider_creds"
+COLLECTION = "provider_creds"          # shape (a)
+MAP_DOC = "config/provider_creds"      # shape (b)
 PROJECTS = ["filmko-main", "filmko-alt"]
 B = "https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents"
 
@@ -59,10 +63,10 @@ def get(tok, url):
         raise
 
 
-def list_docs(tok, project):
+def list_docs(tok, project, coll):
     out, page = [], None
     while True:
-        u = (B % project) + "/" + COLLECTION + "?pageSize=100" + ("&pageToken=" + urllib.parse.quote(page) if page else "")
+        u = (B % project) + "/" + coll + "?pageSize=100" + ("&pageToken=" + urllib.parse.quote(page) if page else "")
         j = get(tok, u)
         out.extend(j.get("documents", []) or [])
         page = j.get("nextPageToken")
@@ -70,7 +74,7 @@ def list_docs(tok, project):
             return out
 
 
-def unseal(sealed, doc_path, doc_id):
+def unseal(sealed, candidates):
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     seal = os.environ.get("SEAL_KEY", "")
     if not seal:
@@ -80,10 +84,9 @@ def unseal(sealed, doc_path, doc_id):
     raw = base64.urlsafe_b64decode(sealed[4:] + "=" * (-len(sealed[4:]) % 4))
     iv, tag, ct = raw[:12], raw[-16:], raw[12:-16]
     key = base64.b64decode(seal)
-    for aad in (doc_path, doc_id):
+    for aad in candidates:
         try:
-            pt = AESGCM(key).decrypt(iv, ct + tag, aad.encode())
-            return json.loads(pt.decode())
+            return json.loads(AESGCM(key).decrypt(iv, ct + tag, aad.encode()).decode())
         except Exception:
             continue
     raise ValueError("cannot unseal with this SEAL_KEY")
@@ -103,6 +106,30 @@ def disabled(tok):
     return out
 
 
+def candidates(doc_id):
+    return [COLLECTION + "/" + doc_id, MAP_DOC + "/" + doc_id, doc_id]
+
+
+def entries(tok, project):
+    """-> (doc_id, fields, doc_path) for every credential doc in this project."""
+    out = []
+    try:
+        for d in list_docs(tok, project, COLLECTION):
+            doc_id = d["name"].rsplit("/", 1)[-1]
+            out.append((doc_id, d.get("fields") or {}, COLLECTION + "/" + doc_id))
+    except Exception as e:
+        warn("%s/%s unreadable (%s) - skipped" % (project, COLLECTION, e.__class__.__name__))
+    try:
+        d = get(tok, (B % project) + "/" + MAP_DOC)
+        for k, v in (d.get("fields") or {}).items():
+            m = v.get("mapValue", {}).get("fields")
+            if m:
+                out.append((k, m, MAP_DOC + "/" + k))
+    except Exception as e:
+        warn("%s/%s unreadable (%s) - skipped" % (project, MAP_DOC, e.__class__.__name__))
+    return out
+
+
 def main():
     if not os.environ.get("FIREBASE_SA"):
         warn("FIREBASE_SA is not set - no provider credentials added")
@@ -115,18 +142,10 @@ def main():
     off = disabled(tok)
     seen = set()
     for project in PROJECTS:
-        try:
-            docs = list_docs(tok, project)
-        except Exception as e:
-            warn("%s unreadable (%s) - skipped" % (project, e.__class__.__name__))
-            continue
-        for d in docs:
-            doc_id = d["name"].rsplit("/", 1)[-1]
-            f = d.get("fields") or {}
+        for doc_id, f, doc_path in entries(tok, project):
             prov = (f.get("provider", {}).get("stringValue") or doc_id).strip().lower()
-            doc_path = COLLECTION + "/" + doc_id
             if not prov:
-                warn("%s/%s: no provider name - skipped" % (project, doc_id))
+                warn("%s: no provider name - skipped" % doc_path)
                 continue
             if prov in seen:
                 continue
@@ -145,7 +164,7 @@ def main():
                 seen.add(prov)
                 continue
             try:
-                payload = unseal(sealed, doc_path, doc_id)
+                payload = unseal(sealed, candidates(doc_id))
             except Exception as e:
                 warn("%s: %s - skipped" % (doc_path, e))
                 seen.add(prov)
@@ -162,8 +181,7 @@ def main():
                 seen.add(prov)
                 continue
             seen.add(prov)
-            if name != label:
-                seen.add(name)
+            seen.add(name)
             sys.stdout.write("%s|%s|%s|%s\n" % (prov, name, cred, base))
     sys.stdout.flush()
     return 0
