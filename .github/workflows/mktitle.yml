@@ -1,0 +1,23 @@
+name: mktitle
+on:
+  workflow_dispatch:
+    inputs:
+      write:
+        description: "1 = patch config/app.repo on both databases"
+        default: "0"
+jobs:
+  s:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python3 -m pip install --quiet pyjwt cryptography
+      - name: repo field
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          NEWREPO: gggggggggggnf-cpu/filmko-pipeline
+          WRITE: ${{ inputs.write }}
+        run: python3 tools/mktitle.py
