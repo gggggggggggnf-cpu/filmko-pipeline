@@ -18,6 +18,18 @@ DROP = sys.argv[sys.argv.index("--drop") + 1] if "--drop" in sys.argv else ""
 # suddenly "lacks" the new target), so it reports and rewrites the docs but uploads nothing
 NO_REPAIR = "--no-repair" in sys.argv or bool(DROP)
 REPO = os.environ.get("REPO", "")
+# per-provider cap on how many copies that provider holds. Configurable, no code change:
+#   CARE_CAPS='{"pixeldrain":120,"hf":160,"kdrive":60,"telegram":400}'
+# A provider over its cap has its least-needed copies pruned: a copy is only a candidate when the
+# same file keeps at least FLOOR live copies on other providers, so pruning can never take a file
+# below the copy floor. Oldest (first in the stored array) goes first.
+CAPS = {}
+try:
+    CAPS = {str(k): int(v) for k, v in json.loads(os.environ.get("CARE_CAPS") or "{}").items()}
+except Exception:
+    CAPS = {}
+FLOOR = int(os.environ.get("CARE_FLOOR", "2"))
+ENFORCE = "--enforce" in sys.argv or os.environ.get("CARE_ENFORCE") == "1"
 DISABLED = frozenset()  # admin-app disabled provider names; set in main()
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -258,6 +270,66 @@ def main():
             req = urllib.request.Request(f"{base}/vmirrors/{vid}?{mask}", json.dumps(body).encode(),
                                          {"Authorization": "Bearer " + t, "Content-Type": "application/json"}, method="PATCH")
             urllib.request.urlopen(req); print(vid, "vmirrors updated")
+    # ---- per-provider caps: prune the least-needed copies before a provider fills ----
+    if CAPS:
+        base2 = base
+        per = {}
+        for doc in docs:
+            vid = doc["name"].split("/")[-1]
+            if ONLY and vid != ONLY: continue
+            for fname, v in (doc.get("fields") or {}).items():
+                urls = [x.get("stringValue", "") for x in v.get("arrayValue", {}).get("values", [])]
+                for u in [x for x in urls if x]:
+                    per[provider(u)] = per.get(provider(u), 0) + 1
+        over = {p: [n, CAPS[p]] for p, n in per.items() if p in CAPS and n > CAPS[p]}
+        report["caps"] = {"configured": CAPS, "counts": per, "over": over,
+                          "pruned": 0, "refused": 0, "enforced": bool(ENFORCE)}
+        if over:
+            print("caps: over cap:", ", ".join("%s %d/%d" % (p, n, c) for p, (n, c) in sorted(over.items())))
+        plan = []
+        for doc in docs:
+            vid = doc["name"].split("/")[-1]
+            if ONLY and vid != ONLY: continue
+            for fname, v in (doc.get("fields") or {}).items():
+                urls = [x.get("stringValue", "") for x in v.get("arrayValue", {}).get("values", [])]
+                urls = [x for x in urls if x]
+                if len(urls) < 2: continue
+                for u in list(urls):
+                    pv = provider(u)
+                    if pv not in over or over[pv][0] <= over[pv][1]: continue
+                    others = [x for x in urls if x != u and provider(x) != pv]
+                    if len(others) < FLOOR:
+                        report["caps"]["refused"] += 1
+                        continue
+                    plan.append((vid, fname, u, pv))
+                    urls = [x for x in urls if x != u]
+                    over[pv][0] -= 1
+        for vid, fname, u, pv in plan:
+            print("caps: prune", vid, fname, pv, u[:70], ("(enforced)" if ENFORCE else "(dry)"))
+        report["caps"]["pruned"] = len(plan)
+        if ENFORCE and plan:
+            bydoc = {}
+            for vid, fname, u, pv in plan:
+                bydoc.setdefault(vid, {}).setdefault(fname, set()).add(u)
+            for vid, fields in bydoc.items():
+                d = next((x for x in docs if x["name"].split("/")[-1] == vid), None)
+                if not d: continue
+                newf, maskf = {}, []
+                for fname, v in (d.get("fields") or {}).items():
+                    urls = [x.get("stringValue", "") for x in v.get("arrayValue", {}).get("values", [])]
+                    urls = [x for x in urls if x]
+                    if fname in fields:
+                        urls = [x for x in urls if x not in fields[fname]]
+                    newf[fname] = urls; maskf.append(fname)
+                body = {"fields": {k: {"arrayValue": {"values": [{"stringValue": u} for u in us]}} for k, us in newf.items()}}
+                mask = "&".join("updateMask.fieldPaths=" + urllib.parse.quote(k) for k in maskf)
+                req = urllib.request.Request(f"{base2}/vmirrors/{vid}?{mask}", json.dumps(body).encode(),
+                                             {"Authorization": "Bearer " + t, "Content-Type": "application/json"}, method="PATCH")
+                urllib.request.urlopen(req)
+                print("caps: vmirrors", vid, "updated -", len(fields), "field(s) pruned")
+        for p, (n, c) in sorted(over.items()):
+            if n > c:
+                print("caps: STILL OVER", p, n, ">", c, "- not enough redundant copies to prune")
     report["hash_sampled"] = hashed
     print(json.dumps(report))
     open("/tmp/storage-care.json", "w").write(json.dumps(report, ensure_ascii=False))
