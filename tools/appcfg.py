@@ -1,0 +1,97 @@
+import json, os, sys, time, urllib.request, urllib.parse, urllib.error
+import jwt
+
+SA = json.loads(os.environ['FIREBASE_SA'])
+now = int(time.time())
+claim = {'iss': SA['client_email'], 'scope': 'https://www.googleapis.com/auth/datastore',
+         'aud': 'https://oauth2.googleapis.com/token', 'iat': now, 'exp': now + 3600}
+body = urllib.parse.urlencode({
+    'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+    'assertion': jwt.encode(claim, SA['private_key'], algorithm='RS256'),
+}).encode()
+T = json.load(urllib.request.urlopen(urllib.request.Request('https://oauth2.googleapis.com/token', data=body), timeout=30))['access_token']
+H = {'Authorization': 'Bearer ' + T, 'Content-Type': 'application/json'}
+B = 'https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents'
+MAIN, ALT = 'filmko-main', 'filmko-alt'
+MODE = sys.argv[1] if len(sys.argv) > 1 else 'read'
+KEYS = ['latestCode', 'latestName', 'minCode', 'apkSize', 'apkSha256', 'certSha256',
+        'apkUrl', 'apkUrl2', 'apkUrls', 'important', 'notesAr']
+
+
+def call(method, u, data=None):
+    try:
+        r = urllib.request.urlopen(urllib.request.Request(u, data=json.dumps(data).encode() if data is not None else None,
+                                                          headers=H, method=method), timeout=60)
+        raw = r.read()
+        return r.status, (json.loads(raw) if raw else {})
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.load(e)
+        except Exception:
+            return e.code, {}
+
+
+def get(p):
+    s, j = call('GET', (B % p) + '/config/app')
+    return (j.get('fields') or {}) if s == 200 else None
+
+
+def flat(fields):
+    out = {}
+    for k, v in (fields or {}).items():
+        if k not in KEYS:
+            continue
+        if 'arrayValue' in v:
+            out[k] = [x.get('stringValue') or x.get('integerValue') or '?' for x in v['arrayValue'].get('values', [])]
+        else:
+            out[k] = list(v.values())[0] if v else None
+    return out
+
+
+def patch(p, fields):
+    mask = '&'.join('updateMask.fieldPaths=' + k for k in fields)
+    s, _ = call('PATCH', (B % p) + '/config/app?' + mask, {'fields': fields})
+    return s == 200
+
+
+if MODE == 'read':
+    for p in (MAIN, ALT):
+        d = get(p)
+        print(p, 'MISSING' if d is None else json.dumps(flat(d), ensure_ascii=False))
+    raise SystemExit(0)
+
+if MODE == 'set':
+    url = os.environ.get('APKURL') or 'https://filmko-cron.maser0000000.workers.dev/app.apk'
+    size = (os.environ.get('APKSIZE') or '').strip()
+    sha = (os.environ.get('APKSHA') or '').strip()
+    want = {'latestCode': {'integerValue': '105'}, 'minCode': {'integerValue': '105'},
+            'apkUrl': {'stringValue': url}}
+    if size:
+        want['apkSize'] = {'integerValue': size}
+    if sha:
+        want['apkSha256'] = {'stringValue': sha}
+    bad = []
+    for p in (MAIN, ALT):
+        before = get(p)
+        if before is None:
+            print(p, 'config/app MISSING - nothing written')
+            bad.append(p + ':missing')
+            continue
+        print(p, 'BEFORE', json.dumps(flat(before), ensure_ascii=False))
+        ok = patch(p, want)
+        after = get(p) or {}
+        fa = flat(after)
+        print(p, 'WRITE', ok, 'AFTER', json.dumps(fa, ensure_ascii=False))
+        checks = {'latestCode': '105', 'minCode': '105', 'apkUrl': url}
+        if size:
+            checks['apkSize'] = size
+        if sha:
+            checks['apkSha256'] = sha
+        for k, v in checks.items():
+            if str(fa.get(k)) != v:
+                bad.append(f'{p}.{k}={fa.get(k)} want {v}')
+        lost = [k for k in flat(before) if k not in fa]
+        if lost:
+            bad.append(p + ' lost ' + ','.join(lost))
+    print('APPCFG: ' + ('FAIL ' + ','.join(bad) if bad else 'PASS'))
+    raise SystemExit(1 if bad else 0)
