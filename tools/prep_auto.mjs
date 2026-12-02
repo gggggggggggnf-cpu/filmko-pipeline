@@ -105,11 +105,26 @@ for (const j of jobs) {
   await fs.patchDoc(`prepjobs/${jid}`, { card: sv(mid) }, ['card']);   // the confirm path reads the card from here
   // no chat message carries the approval: the prepjob itself holds the admin's own tap (approvedAt)
   say('confirm: starting prepjob=' + jid);
+  let confirmed = true;
   try {
     process.argv = ['node', 'tools/support_intake.mjs', 'prep', jid, 'auto'];
     await import('./support_intake.mjs?run=' + Date.now());
-  } catch (e) { say('confirm failed: ' + String(e && e.stack || e).slice(0, 400)); }
+  } catch (e) {
+    confirmed = false;
+    say('confirm failed: ' + String(e && e.stack || e).slice(0, 400));
+  }
   say('confirm: returned');
+  // A job must never be marked queued when the confirm step did not run: a missing or broken
+  // support_intake used to leave the job looking queued forever with nothing behind it.
+  if (!confirmed) {
+    try {
+      await note('failed', { card: sv(mid), reasonAr: sv('مسار التأكيد مكسور: support_intake.mjs مش موجود أو فشل — الوظيفة ماتسجلتش كطابور'),
+                             failedAt: iv(Date.now()) });
+    } catch (e) { say('note(failed) failed: ' + String(e.message).slice(0, 200)); }
+    say(jid + ' NOT queued: confirm step broken');
+    process.exitCode = 1;
+    continue;
+  }
   const took = Math.round((Date.now() - t0) / 1000);
   try { await note('queued', { card: sv(mid), queuedAt: iv(Date.now()), tookSec: iv(took) }); } catch (e) { say('note failed: ' + String(e.message).slice(0, 200)); }
   say(jid + ' queued in ' + took + ' s: ' + title + ' ' + pick.length + ' link(s)');
