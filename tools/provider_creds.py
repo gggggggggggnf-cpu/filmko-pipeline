@@ -147,10 +147,10 @@ def main():
             if not prov:
                 warn("%s: no provider name - skipped" % doc_path)
                 continue
+            label = (f.get("name", {}).get("stringValue") or "").strip() or prov
             if label in seen:
                 warn("%s: %s is already provided by an earlier doc - skipped" % (doc_path, label))
                 continue
-            label = (f.get("name", {}).get("stringValue") or "").strip() or prov
             if prov not in ADAPTERS:
                 warn("%s: no adapter for this provider - skipped" % doc_path)
                 continue
