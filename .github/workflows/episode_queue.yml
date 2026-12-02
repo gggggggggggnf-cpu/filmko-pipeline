@@ -1,0 +1,45 @@
+name: episode-queue
+run-name: episode-queue ${{ inputs.mode }}
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'dispatch (fetch runs) | advance (publish_ext for encrypted releases)'
+        type: string
+        default: 'dispatch'
+      limit:
+        description: 'max dispatches this run (0 = all)'
+        type: string
+        default: '0'
+      resolved:
+        description: 'resolved mapping json'
+        type: string
+        default: 'catalog/resolved.json'
+permissions:
+  contents: write
+  actions: write
+jobs:
+  queue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: drive the queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          MODE: ${{ inputs.mode }}
+          LIMIT: ${{ inputs.limit }}
+          RESOLVED: ${{ inputs.resolved }}
+        run: python3 tools/episode_queue.py
+      - name: commit queue state
+        if: always()
+        run: |
+          git config user.name filmko-bot
+          git config user.email bot@filmko.local
+          git add catalog/queue.json || true
+          git commit -m "queue: $(date -u +%FT%TZ) ${{ inputs.mode }}" || echo "no change"
+          git push || true
