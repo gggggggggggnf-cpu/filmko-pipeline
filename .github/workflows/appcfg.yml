@@ -17,6 +17,21 @@ on:
       apkurls:
         type: string
         default: ""
+      credid:
+        type: string
+        default: ""
+      credprov:
+        type: string
+        default: ""
+      credname:
+        type: string
+        default: ""
+      credsealed:
+        type: string
+        default: ""
+      creddb:
+        type: string
+        default: "main"
 permissions:
   contents: read
 jobs:
@@ -29,6 +44,11 @@ jobs:
       APKSIZE: ${{ inputs.apksize }}
       APKSHA: ${{ inputs.apksha }}
       APKURLS: ${{ inputs.apkurls }}
+      CREDID: ${{ inputs.credid }}
+      CREDPROV: ${{ inputs.credprov }}
+      CREDNAME: ${{ inputs.credname }}
+      CREDSEALED: ${{ inputs.credsealed }}
+      CREDDB: ${{ inputs.creddb }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
