@@ -11,6 +11,10 @@ on:
       apksize:
         type: string
         default: ""
+      apkname:
+        description: 'latestName, e.g. 2.8.22'
+        type: string
+        default: ''
       apksha:
         type: string
         default: ""
@@ -79,6 +83,7 @@ jobs:
       APKURL: ${{ inputs.apkurl }}
       APKSIZE: ${{ inputs.apksize }}
       APKSHA: ${{ inputs.apksha }}
+      APKNAME: ${{ inputs.apkname }}
       APKURLS: ${{ inputs.apkurls }}
       CREDID: ${{ inputs.credid }}
       CREDPROV: ${{ inputs.credprov }}
