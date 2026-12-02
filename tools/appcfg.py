@@ -62,7 +62,7 @@ def flat(fields):
     return out
 
 
-def patch(p, fields, path='config/app'):
+def patch(p, fields, path):  # path is required on purpose: a default here once wrote link fields into config/app
     mask = '&'.join('updateMask.fieldPaths=' + k for k in fields)
     s, _ = call('PATCH', (B % p) + '/' + path + '?' + mask, {'fields': fields})
     return s == 200
@@ -101,7 +101,7 @@ if MODE == 'set':
             bad.append(p + ':missing')
             continue
         print(p, 'BEFORE', json.dumps(flat(before), ensure_ascii=False))
-        ok = patch(p, want)
+        ok = patch(p, want, 'config/app')
         after = get(p) or {}
         fa = flat(after)
         print(p, 'WRITE', ok, 'AFTER', json.dumps(fa, ensure_ascii=False))
@@ -134,7 +134,7 @@ if MODE == 'url':
     for p in (MAIN, ALT):
         before = flat(get(p) or {})
         print(p, 'BEFORE apkUrl', before.get('apkUrl'), '| apkUrl2', before.get('apkUrl2'))
-        ok = patch(p, want)
+        ok = patch(p, want, 'config/app')
         after = flat(get(p) or {})
         print(p, 'WRITE', ok, 'AFTER apkUrl', after.get('apkUrl'), '| apkUrl2', after.get('apkUrl2'))
         for k, v in want.items():
@@ -154,7 +154,7 @@ if MODE == 'urls':
     for p in (MAIN, ALT):
         before = flat(get(p) or {})
         print(p, 'BEFORE apkUrls', before.get('apkUrls'))
-        ok = patch(p, want)
+        ok = patch(p, want, 'config/app')
         after = flat(get(p) or {})
         print(p, 'WRITE', ok, 'AFTER apkUrls', after.get('apkUrls'), '| apkUrl', after.get('apkUrl'))
         if after.get('apkUrls') != urls:
@@ -202,7 +202,7 @@ if MODE == 'codes':
     bad = []
     for p in (MAIN, ALT):
         before = flat(get(p) or {})
-        ok = patch(p, want)
+        ok = patch(p, want, 'config/app')
         after = flat(get(p) or {})
         print(p, 'WRITE', ok, 'latestCode', before.get('latestCode'), '->', after.get('latestCode'),
               '| minCode', before.get('minCode'), '->', after.get('minCode'),
