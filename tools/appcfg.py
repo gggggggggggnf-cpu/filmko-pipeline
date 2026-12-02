@@ -352,3 +352,17 @@ if MODE == 'vmorphans':
             tm = (f.get('tmdbId') or {}).get('stringValue')
             print('   UNPUB', t, json.dumps(nm, ensure_ascii=False)[:40], yr, 'tmdb', tm, 'refs', sorted(r)[:2])
     raise SystemExit(0)
+
+if MODE == 'docdel':
+    paths = [x.strip() for x in (os.environ.get('DELPATHS') or '').split(',') if x.strip()]
+    if not paths:
+        print('docdel: need DELPATHS')
+        raise SystemExit(1)
+    for p in (MAIN, ALT):
+        for path in paths:
+            before = get(p, path)
+            code, _ = call('DELETE', (B % p) + '/' + path)
+            after = get(p, path)
+            print(p, 'delete', path, code, '| was', 'present' if before else 'absent', '| now', 'present' if after else 'gone')
+    print('DOCDEL: done')
+    raise SystemExit(0)
