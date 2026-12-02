@@ -32,6 +32,12 @@ on:
       creddb:
         type: string
         default: "main"
+      latest:
+        type: string
+        default: ""
+      minc:
+        type: string
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -49,6 +55,8 @@ jobs:
       CREDNAME: ${{ inputs.credname }}
       CREDSEALED: ${{ inputs.credsealed }}
       CREDDB: ${{ inputs.creddb }}
+      LATEST: ${{ inputs.latest }}
+      MINC: ${{ inputs.minc }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
