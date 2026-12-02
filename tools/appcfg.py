@@ -1,4 +1,5 @@
-import json, os, sys, time, urllib.request, urllib.parse, urllib.error
+import json
+import re, os, sys, time, urllib.request, urllib.parse, urllib.error
 import jwt
 
 SA = json.loads(os.environ['FIREBASE_SA'])
@@ -60,6 +61,17 @@ def flat(fields):
         else:
             out[k] = list(v.values())[0] if v else None
     return out
+
+
+def get_at(p, path):
+    s, r = call('GET', (B % p) + '/' + path)
+    return r if s == 200 and isinstance(r, dict) and r.get('fields') is not None else None
+
+
+def create_at(p, path, fields):
+    parent, _, doc = path.rpartition('/')
+    s, _ = call('POST', (B % p) + '/' + parent + '?documentId=' + doc, {'fields': fields})
+    return s == 200
 
 
 def patch(p, fields, path):  # path is required on purpose: a default here once wrote link fields into config/app
@@ -360,6 +372,38 @@ if MODE == 'vmorphans':
             tm = (f.get('tmdbId') or {}).get('stringValue')
             print('   UNPUB', t, json.dumps(nm, ensure_ascii=False)[:40], yr, 'tmdb', tm, 'refs', sorted(r)[:2])
     raise SystemExit(0)
+
+if MODE == 'epcreate':
+    # create the episode docs for a series before publish_ext fills their play/dl fields:
+    # an episode doc that does not exist gets created by publish_ext with links only, and the
+    # app never lists it (no season/number/published). EPS = s01e001,s01e002,...
+    tid = (os.environ.get('TID') or '').strip()
+    eps = [x.strip() for x in (os.environ.get('EPS') or '').split(',') if x.strip()]
+    if not tid or not eps:
+        print('epcreate: need TID and EPS')
+        raise SystemExit(1)
+    bad = []
+    for p in (MAIN, ALT):
+        for e in eps:
+            m = re.match(r'^s(\d+)e(\d+)$', e)
+            if not m:
+                bad.append(p + ':' + e + ':badid'); continue
+            sn, en = int(m.group(1)), int(m.group(2))
+            path = 'titles/%s/episodes/%s' % (tid, e)
+            fields = {'season': i(sn), 'number': i(en), 'episode': i(en), 'published': b(True),
+                      'at': s(int(time.time() * 1000))}
+            existing = get_at(p, path)
+            if existing is None:
+                ok = create_at(p, path, fields)
+                print(p, path, 'CREATE', ok)
+            else:
+                ok = patch(p, {k: v for k, v in fields.items() if k in ('season', 'number', 'episode')}, path)
+                print(p, path, 'PATCH', ok, '(already existed)')
+            back = flat(get_at(p, path) or {})
+            if str(back.get('season')) != str(sn) or str(back.get('number')) != str(en) or back.get('published') is not True:
+                bad.append(p + ':' + e + ':readback ' + json.dumps(back, ensure_ascii=False))
+    print('APPCFG EPCREATE: ' + ('FAIL ' + ','.join(bad) if bad else 'PASS'))
+    raise SystemExit(1 if bad else 0)
 
 if MODE == 'docdel':
     paths = [x.strip() for x in (os.environ.get('DELPATHS') or '').split(',') if x.strip()]
