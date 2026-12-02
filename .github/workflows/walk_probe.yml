@@ -1,0 +1,25 @@
+name: walk-probe
+run-name: walk-probe ${{ inputs.film_url }}
+on:
+  workflow_dispatch:
+    inputs:
+      film_url:
+        description: 'one cimanow film/episode page (empty = take the first card of the Arabic films category)'
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python3 -m pip install --quiet playwright && python3 -m playwright install --with-deps chromium
+      - name: one walk
+        env:
+          FILM_URL: ${{ inputs.film_url }}
+        run: python3 tools/walk_probe.py
