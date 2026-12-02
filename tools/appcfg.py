@@ -159,10 +159,10 @@ if MODE == 'credset':
               '_c': {'stringValue': sealed}}
     targets = [MAIN, ALT] if db == 'both' else ([ALT] if db == 'alt' else [MAIN])
     for p in targets:
-        code, err = call('PATCH', (B % p) + '/config/provider_creds/' + urllib.parse.quote(did), {'fields': fields})
+        code, err = call('PATCH', (B % p) + '/provider_creds/' + urllib.parse.quote(did), {'fields': fields})
         if code != 200:
             print(p, 'credset error', code, json.dumps(err)[:400])
-        back = get(p, 'config/provider_creds/' + did) or {}
+        back = get(p, 'provider_creds/' + did) or {}
         ok = (code == 200 and (back.get('provider') or {}).get('stringValue') == prov
               and (back.get('_c') or {}).get('stringValue', '').startswith('1.1.'))
         print(p, 'credset', 'OK' if ok else 'FAILED', 'code', code, 'provider', (back.get('provider') or {}).get('stringValue'),
